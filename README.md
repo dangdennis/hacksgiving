@@ -55,6 +55,19 @@ The Sprite remembers the URL (in `~/remy/anthropic-base-url`), so later deploys 
 
 To work on the code inside the Sprite instead, open a shell with `sprite console -s remy`. The source is in `~/remy/src`, and you can re-run `bash ~/remy/src/deploy/build-on-sprite.sh` there.
 
+## Limits
+
+Every question costs Claude credits, so the public page is rate limited per visitor (by the client IP the Sprite proxy reports). Override any limit with an environment variable on the service:
+
+| Variable | Default | What it limits |
+|---|---|---|
+| `REMY_ASK_PER_HOUR` | 10 | Questions per visitor per hour (sliding window) |
+| `REMY_ASK_PER_DAY_TOTAL` | 300 | Questions per day across all visitors |
+| `REMY_SAY_PER_MINUTE` | 20 | "Repeat after me" requests per visitor per minute |
+| `REMY_MAX_MESSAGE_CHARS` | 300 | Length of one message |
+
+Remy also remembers only the last 10 exchanges of a conversation.
+
 ## Credits
 
 The recordings are public domain: LibriVox readings of *The Wonderful Wizard of Oz* and *The War of the Worlds*, Franklin D. Roosevelt's fireside chat of 3 September 1939, and NASA's Apollo 11 audio, all from the Internet Archive.

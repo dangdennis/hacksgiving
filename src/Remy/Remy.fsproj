@@ -11,6 +11,7 @@
     <Compile Include="Corpus.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />
+    <Compile Include="RateLimits.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 

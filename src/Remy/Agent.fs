@@ -162,6 +162,8 @@ let respond (client: AnthropicClient) (lib: Library) (history: List<BetaMessageP
                 // Keep only plain text in long-term history.
                 history.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
                 history.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(finalText resp))))
+                // Remember only the last 10 exchanges, so long chats don't keep growing in cost.
+                while history.Count > 20 do history.RemoveRange(0, 2)
                 result <- Some reply
             | other ->
                 result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Note = Some $"stop_reason {other}" }

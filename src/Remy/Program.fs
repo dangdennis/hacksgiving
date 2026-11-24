@@ -39,8 +39,20 @@ let main args =
         $"/api/audio/{id}"
 
     let builder = WebApplication.CreateBuilder(args)
+    RateLimits.add builder.Services
     let app = builder.Build()
     app.UseDefaultFiles().UseStaticFiles() |> ignore
+    app.UseRateLimiter() |> ignore
+    printfn $"Limits: {RateLimits.askPerHour} questions/hour per visitor, {RateLimits.askPerDayTotal}/day in total, {RateLimits.sayPerMinute} repeats/minute per visitor."
+
+    // Log once which proxy header carries the visitor address (to confirm rate limiting keys on visitors).
+    let mutable loggedHeaders = false
+    app.Use(Func<HttpContext, RequestDelegate, Threading.Tasks.Task>(fun ctx next ->
+        if not loggedHeaders && ctx.Request.Path.StartsWithSegments(PathString "/api") then
+            loggedHeaders <- true
+            let names = ctx.Request.Headers.Keys |> Seq.filter (fun k -> k.StartsWith("X-", StringComparison.OrdinalIgnoreCase) || k.StartsWith("Fly-", StringComparison.OrdinalIgnoreCase))
+            printfn "Proxy headers: %s; peer: %O" (String.Join(", ", names)) ctx.Connection.RemoteIpAddress
+        next.Invoke ctx)) |> ignore
 
     app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = lib.Sources.Length; words = lib.WordCount |})) |> ignore
 
@@ -49,7 +61,10 @@ let main args =
 
     app.MapPost("/api/ask", Func<AskIn, Threading.Tasks.Task<IResult>>(fun body ->
         task {
-            if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |} else
+            if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |}
+            elif body.message.Length > RateLimits.maxMessageChars then
+                return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}
+            else
             let sid = if String.IsNullOrWhiteSpace body.session_id then Guid.NewGuid().ToString("N") else body.session_id
             let history, gate = sessions.GetOrAdd(sid, fun _ -> Collections.Generic.List(), new SemaphoreSlim(1))
             do! gate.WaitAsync()
@@ -74,12 +89,15 @@ let main args =
                     return Results.Json({| error = "Claude API error." |}, statusCode = 502)
             finally
                 gate.Release() |> ignore
-        })) |> ignore
+        })).RequireRateLimiting("ask") |> ignore
 
     // "Repeat after me": splice the given text directly, no Claude involved.
     app.MapPost("/api/say", Func<AskIn, Threading.Tasks.Task<IResult>>(fun body ->
         task {
-            let parts = lib.Cover(if isNull body.message then "" else body.message)
+            let text = if isNull body.message then "" else body.message
+            if text.Length > RateLimits.maxMessageChars then
+                return Results.BadRequest {| error = $"Please keep it under {RateLimits.maxMessageChars} characters."; missing = List.empty<string> |} else
+            let parts = lib.Cover text
             let clips = parts |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
             let missing = parts |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
             if clips.IsEmpty then return Results.BadRequest {| error = "none of those words are in the library"; missing = missing |} else
@@ -87,7 +105,7 @@ let main args =
             return Results.Ok
                 {| audio = store mp3; missing = missing
                    clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
-        })) |> ignore
+        })).RequireRateLimiting("say") |> ignore
 
     app.MapGet("/api/audio/{id}", Func<string, IResult>(fun id ->
         match audio.TryGetValue id with
