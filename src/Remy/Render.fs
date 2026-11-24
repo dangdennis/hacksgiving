@@ -9,18 +9,35 @@ open Remy.Corpus
 
 let private clamp lo hi (x: float) = max lo (min hi x)
 
-/// Whisper's word boundaries are tight and short words lose their edges, so
-/// widen each cut into the silence around it (up to 80% of the gap to the
-/// neighbouring word), with a floor that always rescues clipped consonants.
+/// Whisper's word boundaries are only approximate, and in connected speech it
+/// often makes neighbouring words touch. So cut at the quietest 10 ms frame
+/// near each boundary: inside a real pause when there is one (leaving a little
+/// silence), otherwise at the dip between the words. Never past the neighbour.
+let private quietestNear (energy: float32[]) (lo: float) (hi: float) (target: float) =
+    let f0, f1 = max 0 (int (lo / frameSeconds)), min (energy.Length - 1) (int (hi / frameSeconds))
+    if f1 <= f0 then target else
+    let window = energy[f0..f1]
+    let mn, mx = Array.min window, Array.max window
+    let quiet = mn + 0.15f * (mx - mn)
+    // among quiet frames, the one closest to Whisper's boundary
+    [ f0..f1 ]
+    |> List.filter (fun f -> energy[f] <= quiet)
+    |> List.minBy (fun f -> abs (float f * frameSeconds - target))
+    |> fun f -> float f * frameSeconds
+
 let private cutWindow (c: Clip) =
-    let ws = c.Source.Words
-    let single = c.IsSingleWord
+    let ws, e = c.Source.Words, c.Source.Energy
     let prevEnd = if c.First > 0 then ws[c.First - 1].End else 0.0
-    let nextStart = if c.Last < ws.Length - 1 then ws[c.Last + 1].Start else c.End + 1.0
-    let before = clamp (if single then 0.06 else 0.03) (if single then 0.20 else 0.12) ((c.Start - prevEnd) * 0.8)
-    let after = clamp (if single then 0.08 else 0.05) (if single then 0.25 else 0.15) ((nextStart - c.End) * 0.8)
-    let start = max 0.0 (c.Start - before)
-    start, c.End + after - start
+    let nextStart = if c.Last < ws.Length - 1 then ws[c.Last + 1].Start else c.End + 0.3
+    let start =
+        let cut = quietestNear e (max (prevEnd - 0.04) (c.Start - 0.12)) (c.Start + 0.04) c.Start
+        // in a real pause, back off 20 ms of silence, but stay out of the previous word
+        if cut < c.Start then max prevEnd (cut - 0.02) else cut
+    let stop =
+        let cut = quietestNear e (c.End - 0.04) (min (nextStart + 0.04) (c.End + 0.15)) c.End
+        if cut > c.End then min nextStart (cut + 0.03) else cut
+    let start = max 0.0 start
+    start, max 0.05 (stop - start)
 
 /// Single words are slowed (pitch preserved) and given a little breathing room.
 let singleWordTempo = 0.8

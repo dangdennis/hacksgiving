@@ -18,7 +18,7 @@ let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj 
 let main args =
     let dataDir = env "REMY_DATA" (Path.Combine(Directory.GetCurrentDirectory(), "data"))
     let rawDir, wordsDir = Path.Combine(dataDir, "raw"), Path.Combine(dataDir, "words")
-    let lib = Corpus.load wordsDir
+    let lib = Corpus.load rawDir wordsDir
     printfn $"Loaded {lib.Sources.Length} recordings, {lib.WordCount} words, {lib.VocabularySize} distinct."
 
     // On a Sprite, REMY_ANTHROPIC_BASE_URL points at the Sprites connector gateway,

@@ -10,7 +10,10 @@ open System.Text.RegularExpressions
 
 type Word = { Text: string; Norm: string; Start: float; End: float; Prob: float }
 
-type Source = { Id: string; Title: string; License: string; Words: Word[] }
+/// Energy: RMS loudness of the recording in 10 ms frames, used to find clean cut points.
+type Source = { Id: string; Title: string; License: string; Words: Word[]; Energy: float32[] }
+
+let frameSeconds = 0.01
 
 /// A clip is words [First..Last] (inclusive) of one source. Id format: "src:first-last".
 type Clip =
@@ -21,6 +24,10 @@ type Clip =
     member c.End = c.Source.Words[c.Last].End
     member c.Confidence = c.Source.Words[c.First..c.Last] |> Array.averageBy _.Prob
     member c.IsSingleWord = c.First = c.Last
+    /// Silence (by timestamps) before and after the clip, capped at 0.2 s.
+    member c.GapBefore = if c.First = 0 then 0.2 else min 0.2 (c.Start - c.Source.Words[c.First - 1].End)
+    member c.GapAfter =
+        if c.Last = c.Source.Words.Length - 1 then 0.2 else min 0.2 (c.Source.Words[c.Last + 1].Start - c.End)
 
 let private nonWord = Regex(@"[^a-z0-9']+", RegexOptions.Compiled)
 
@@ -63,9 +70,12 @@ type Library(sources: Source[]) =
                 if wi + tokens.Length <= ws.Length
                    && Seq.forall2 (fun (w: Word) t -> w.Norm = t) ws[wi .. wi + tokens.Length - 1] tokens then
                     { Source = sources[si]; First = wi; Last = wi + tokens.Length - 1 } ]
-            // For single words, longer (stressed) recordings are much easier to hear.
+            // Prefer recordings with a natural pause on both sides (clean cuts, no bleed
+            // from neighbouring words) and, for single words, longer, stressed ones.
             |> List.sortByDescending (fun c ->
-                if c.IsSingleWord then c.Confidence * min 1.0 ((c.End - c.Start) / 0.45) else c.Confidence)
+                let isolation = (max 0.0 c.GapBefore + max 0.0 c.GapAfter) / 0.4
+                if c.IsSingleWord then c.Confidence * min 1.0 ((c.End - c.Start) / 0.45) * (0.2 + 0.8 * isolation)
+                else c.Confidence * (0.6 + 0.4 * isolation))
             |> List.truncate (defaultArg limit 1000)
 
     /// Cover the text with clips, choosing the split with the fewest single-word
@@ -109,7 +119,36 @@ type Library(sources: Source[]) =
             (if i = c.First then "[" else "") + ws[i].Text + (if i = c.Last then "]" else "") ]
         |> String.concat " "
 
-let load (wordsDir: string) =
+/// RMS loudness per 10 ms frame, cached next to the transcript as <id>.energy.
+let private energy (rawDir: string) (wordsDir: string) (id: string) : float32[] =
+    let cache = Path.Combine(wordsDir, id + ".energy")
+    if File.Exists cache then
+        let b = File.ReadAllBytes cache
+        Array.init (b.Length / 4) (fun i -> BitConverter.ToSingle(b, i * 4))
+    else
+        let psi = Diagnostics.ProcessStartInfo("ffmpeg", RedirectStandardOutput = true, RedirectStandardError = true)
+        for a in [ "-nostdin"; "-v"; "error"; "-i"; Path.Combine(rawDir, id + ".mp3"); "-f"; "s16le"; "-ac"; "1"; "-ar"; "16000"; "-" ] do
+            psi.ArgumentList.Add a
+        use p = Diagnostics.Process.Start psi
+        use ms = new MemoryStream()
+        p.StandardOutput.BaseStream.CopyTo ms
+        p.WaitForExit()
+        let pcm = ms.ToArray()
+        let samples = pcm.Length / 2
+        let per = 160 // 10 ms at 16 kHz
+        let frames =
+            Array.init (samples / per) (fun f ->
+                let mutable acc = 0.0
+                for k in 0 .. per - 1 do
+                    let v = float (BitConverter.ToInt16(pcm, (f * per + k) * 2)) / 32768.0
+                    acc <- acc + v * v
+                float32 (sqrt (acc / float per)))
+        let bytes = Array.zeroCreate<byte> (frames.Length * 4)
+        frames |> Array.iteri (fun i v -> BitConverter.GetBytes(v).CopyTo(bytes, i * 4))
+        File.WriteAllBytes(cache, bytes)
+        frames
+
+let load (rawDir: string) (wordsDir: string) =
     let sources =
         Directory.GetFiles(wordsDir, "*.json")
         |> Array.sort
@@ -127,5 +166,6 @@ let load (wordsDir: string) =
             { Id = r.GetProperty("id").GetString()
               Title = r.GetProperty("title").GetString()
               License = r.GetProperty("license").GetString()
-              Words = words })
+              Words = words
+              Energy = energy rawDir wordsDir (r.GetProperty("id").GetString()) })
     Library sources
