@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- FSharp.Core ships resources for locales invariant mode doesn't know; implicit SDK conversions are intended. -->
+    <NoWarn>$(NoWarn);NETSDK1188;FS3391</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

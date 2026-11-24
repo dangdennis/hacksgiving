@@ -11,6 +11,8 @@ set -euo pipefail
 R=$HOME/remy
 SRC=$R/src
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+# The Sprite image has no libicu, and Remy needs no culture-specific behaviour.
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 
 echo "==> Toolchain"
 command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null; }
@@ -32,7 +34,7 @@ dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
 rm -rf "$R/app" && mv "$R/app.new" "$R/app"
 
 echo "==> Service"
-ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet"
+ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
 sprite-env services delete remy >/dev/null 2>&1 || true
 sprite-env services create remy --cmd "$R/app/Remy" --dir "$R/app" --env "$ENV" --http-port 8080 --no-stream >/dev/null
