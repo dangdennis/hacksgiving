@@ -20,8 +20,14 @@ type Clip =
     member c.Start = c.Source.Words[c.First].Start
     member c.End = c.Source.Words[c.Last].End
     member c.Confidence = c.Source.Words[c.First..c.Last] |> Array.averageBy _.Prob
+    member c.IsSingleWord = c.First = c.Last
 
 let private nonWord = Regex(@"[^a-z0-9']+", RegexOptions.Compiled)
+
+/// Short words that are unintelligible on their own when cut out of speech.
+let functionWords =
+    set [ "a"; "an"; "the"; "my"; "i"; "to"; "of"; "in"; "on"; "at"; "is"; "it"; "and"; "or"; "but"; "for"
+          "be"; "am"; "are"; "was"; "as"; "by"; "so"; "we"; "he"; "me"; "us"; "do"; "if"; "up"; "oh"; "with"; "that"; "this" ]
 
 /// Lowercase, keep letters/digits/apostrophes, split into tokens.
 let tokenize (s: string) =
@@ -57,26 +63,33 @@ type Library(sources: Source[]) =
                 if wi + tokens.Length <= ws.Length
                    && Seq.forall2 (fun (w: Word) t -> w.Norm = t) ws[wi .. wi + tokens.Length - 1] tokens then
                     { Source = sources[si]; First = wi; Last = wi + tokens.Length - 1 } ]
-            |> List.sortByDescending _.Confidence
+            // For single words, longer (stressed) recordings are much easier to hear.
+            |> List.sortByDescending (fun c ->
+                if c.IsSingleWord then c.Confidence * min 1.0 ((c.End - c.Start) / 0.45) else c.Confidence)
             |> List.truncate (defaultArg limit 1000)
 
-    /// Greedy left-to-right cover of the text with the longest phrases available.
+    /// Cover the text with clips, choosing the split with the fewest single-word
+    /// clips (a lone function word costs most), then the fewest clips overall.
     /// Returns, in order, either a clip or a word that exists nowhere in the library.
     member this.Cover(text: string) : Choice<Clip, string> list =
         let toks = tokenize text
-        let rec go i acc =
-            if i >= toks.Length then List.rev acc else
-            // longest n such that toks[i..i+n-1] occurs somewhere
-            let best =
-                seq { for n in min 12 (toks.Length - i) .. -1 .. 1 do
-                        match this.Find(toks[i .. i + n - 1], 1) with
-                        | c :: _ -> yield c
-                        | [] -> () }
-                |> Seq.tryHead
-            match best with
-            | Some c -> go (i + (c.Last - c.First + 1)) (Choice1Of2 c :: acc)
-            | None -> go (i + 1) (Choice2Of2 toks[i] :: acc)
-        go 0 []
+        let n = toks.Length
+        let clipCost (len: int) (first: string) =
+            if len >= 2 then 1.0 elif functionWords.Contains first then 8.0 else 4.0
+        // best.[i] = cheapest cover of toks[i..]
+        let best = Array.create (n + 1) (0.0, [])
+        for i in n - 1 .. -1 .. 0 do
+            let options =
+                [ for len in 1 .. min 12 (n - i) do
+                    match this.Find(toks[i .. i + len - 1], 1) with
+                    | c :: _ ->
+                        let rest, parts = best[i + len]
+                        yield clipCost len toks[i] + rest, Choice1Of2 c :: parts
+                    | [] -> ()
+                  let rest, parts = best[i + 1]
+                  yield 20.0 + rest, Choice2Of2 toks[i] :: parts ]
+            best[i] <- List.minBy fst options
+        snd best[0]
 
     /// Parse "src:first-last" and validate it against the library.
     member _.TryClip(id: string) : Clip option =

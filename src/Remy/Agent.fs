@@ -22,8 +22,10 @@ For each message:
 2. Call cover_text with that sentence to see which phrases exist in the library and which words are missing.
 3. Rework the sentence around missing words: synonyms, simpler words, or a different phrasing that conveys the gist.
    Call cover_text again as needed. Use find_phrase to pick between recordings of the same words (different voices).
-4. Prefer long phrases over single words; they sound better and funnier. Broken grammar is fine and in character,
-   but the listener must still get the meaning. Aim for 3 to 12 clips.
+4. Use phrases of two or more words. Single-word clips are hard to hear when cut out of speech, so reword until
+   cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
+   such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
+   works. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
 5. Finish with the JSON reply: "intended" is what you meant to say in plain English, "clips" the clip ids in playback order.
 Only use clip ids that a tool returned in this conversation."""
 
@@ -38,7 +40,7 @@ let private inputSchema (props: obj) (required: string[]) =
 let tools : BetaToolUnion list =
     [ BetaTool(
         Name = "cover_text",
-        Description = "Split a sentence into the longest phrases that exist in the clip library. Returns each phrase with a clip id, and lists words that exist nowhere in the library.",
+        Description = "Split a sentence into phrases that exist in the clip library, using as few single-word clips as possible. Returns each phrase with a clip id (single-word clips are flagged), and lists words that exist nowhere in the library.",
         Strict = true,
         InputSchema = inputSchema {| text = {| ``type`` = "string"; description = "What you want to say." |} |} [| "text" |])
       BetaTool(
@@ -70,6 +72,7 @@ let runTool (lib: Library) (name: string) (input: IReadOnlyDictionary<string, Js
             let parts =
                 lib.Cover(input["text"].GetString())
                 |> List.map (function
+                    | Choice1Of2 c when c.IsSingleWord -> box {| phrase = c.Text; clip = c.Id; single_word = true |}
                     | Choice1Of2 c -> box {| phrase = c.Text; clip = c.Id |}
                     | Choice2Of2 w -> box {| missing = w |})
             JsonSerializer.Serialize parts, false
