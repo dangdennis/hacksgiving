@@ -40,7 +40,7 @@ deploy/sprite.sh remy
 `deploy/sprite.sh` uploads the source tree and runs `deploy/build-on-sprite.sh` on the Sprite. That script:
 
 1. Installs ffmpeg, the .NET 10 SDK, and a Python environment with faster-whisper.
-2. Downloads the recordings in `corpus/sources.json` and transcribes them with word timestamps. Both steps skip files that are already done, and the library in `~/remy/data` is kept between deploys.
+2. Downloads the recordings in `corpus/sources.json`, transcribes them with Whisper, then force-aligns every word with wav2vec2 (`corpus/align.py`). Whisper's own word times can be 100 ms or more off, which cut "supper" to "sup" at its silent "pp". Alignment places every letter in the audio, so a word can't end before its last letter. Both steps skip files that are already done, and the library in `~/remy/data` is kept between deploys.
 3. Builds the F# app with `dotnet publish` and runs it as a Sprite service on port 8080.
 
 To add voices, add entries to `corpus/sources.json` (public-domain recordings only) and deploy again.

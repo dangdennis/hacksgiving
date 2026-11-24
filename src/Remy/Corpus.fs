@@ -8,7 +8,8 @@ open System.IO
 open System.Text.Json
 open System.Text.RegularExpressions
 
-type Word = { Text: string; Norm: string; Start: float; End: float; Prob: float }
+/// Prob: Whisper's confidence in the word. Align: forced-alignment score (0-1), or -1 if not aligned.
+type Word = { Text: string; Norm: string; Start: float; End: float; Prob: float; Align: float }
 
 /// Energy: RMS loudness of the recording in 10 ms frames, used to find clean cut points.
 type Source = { Id: string; Title: string; License: string; Words: Word[]; Energy: float32[] }
@@ -22,7 +23,9 @@ type Clip =
     member c.Text = c.Source.Words[c.First..c.Last] |> Array.map _.Text |> String.concat " "
     member c.Start = c.Source.Words[c.First].Start
     member c.End = c.Source.Words[c.Last].End
-    member c.Confidence = c.Source.Words[c.First..c.Last] |> Array.averageBy _.Prob
+    /// How sure we are the clip says what it claims and is cut in the right place.
+    member c.Confidence =
+        c.Source.Words[c.First..c.Last] |> Array.averageBy (fun w -> w.Prob * (if w.Align >= 0.0 then w.Align else 0.5))
     member c.IsSingleWord = c.First = c.Last
     /// Silence (by timestamps) before and after the clip, capped at 0.2 s.
     member c.GapBefore = if c.First = 0 then 0.2 else min 0.2 (c.Start - c.Source.Words[c.First - 1].End)
@@ -162,7 +165,8 @@ let load (rawDir: string) (wordsDir: string) =
                       Norm = tokenize text |> String.concat ""
                       Start = w.GetProperty("s").GetDouble()
                       End = w.GetProperty("e").GetDouble()
-                      Prob = w.GetProperty("p").GetDouble() } |]
+                      Prob = w.GetProperty("p").GetDouble()
+                      Align = match w.TryGetProperty "a" with | true, a -> a.GetDouble() | _ -> -1.0 } |]
             { Id = r.GetProperty("id").GetString()
               Title = r.GetProperty("title").GetString()
               License = r.GetProperty("license").GetString()

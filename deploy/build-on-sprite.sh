@@ -22,12 +22,17 @@ if ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
 fi
 [ -x "$R/venv/bin/python" ] || uv venv -q "$R/venv"
 "$R/venv/bin/python" -c 'import faster_whisper' 2>/dev/null || uv pip install -q --python "$R/venv/bin/python" faster-whisper numpy
+"$R/venv/bin/python" -c 'import torch, transformers' 2>/dev/null || {
+  uv pip install -q --python "$R/venv/bin/python" --index-url https://download.pytorch.org/whl/cpu torch
+  uv pip install -q --python "$R/venv/bin/python" transformers
+}
 
 echo "==> Clip library"
 mkdir -p "$R/data"
 ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/data
 "$R/venv/bin/python" "$SRC/corpus/fetch.py"
 "$R/venv/bin/python" "$SRC/corpus/transcribe.py"
+"$R/venv/bin/python" "$SRC/corpus/align.py"
 
 echo "==> F# build"
 dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo

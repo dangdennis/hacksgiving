@@ -7,34 +7,27 @@ open System.IO
 open System.Threading.Tasks
 open Remy.Corpus
 
-/// Whisper's word boundaries are only approximate, and in connected speech it
-/// often makes neighbouring words touch. So cut at the quietest 10 ms frame
-/// near each boundary: inside a real pause when there is one (leaving a little
-/// silence), otherwise at the dip between the words. Never past the neighbour.
-let private quietestNear (energy: float32[]) (lo: float) (hi: float) (target: float) =
-    let f0, f1 = max 0 (int (lo / frameSeconds)), min (energy.Length - 1) (int (hi / frameSeconds))
-    if f1 <= f0 then target else
-    let window = energy[f0..f1]
-    let mn, mx = Array.min window, Array.max window
-    let quiet = mn + 0.15f * (mx - mn)
-    // among quiet frames, the one closest to Whisper's boundary
-    [ f0..f1 ]
-    |> List.filter (fun f -> energy[f] <= quiet)
-    |> List.minBy (fun f -> abs (float f * frameSeconds - target))
-    |> fun f -> float f * frameSeconds
-
+/// Word times come from forced alignment (corpus/align.py), so the aligned span
+/// already contains every letter of the clip. Never cut inside it:
+///  - start: a little before the aligned start (soft sounds like "s" barely
+///    register as loudness, so searching for silence there would eat them),
+///    but never before the previous word ends;
+///  - end: walk forward from the aligned end until the sound has died away
+///    (30 ms below 12% of the clip's peak), but never into the next word.
 let private cutWindow (c: Clip) =
     let ws, e = c.Source.Words, c.Source.Energy
     let prevEnd = if c.First > 0 then ws[c.First - 1].End else 0.0
     let nextStart = if c.Last < ws.Length - 1 then ws[c.Last + 1].Start else c.End + 0.3
-    let start =
-        let cut = quietestNear e (max (prevEnd - 0.04) (c.Start - 0.12)) (c.Start + 0.04) c.Start
-        // in a real pause, back off 20 ms of silence, but stay out of the previous word
-        if cut < c.Start then max prevEnd (cut - 0.02) else cut
+    let frame (t: float) = min (e.Length - 1) (max 0 (int (t / frameSeconds)))
+    let start = max 0.0 (max prevEnd (c.Start - 0.06))
+    let peak = e[frame c.Start .. frame c.End] |> Array.max
+    let quiet = peak * 0.12f
+    let limit = max c.End (min nextStart (c.End + 0.25))
     let stop =
-        let cut = quietestNear e (c.End - 0.04) (min (nextStart + 0.04) (c.End + 0.15)) c.End
-        if cut > c.End then min nextStart (cut + 0.03) else cut
-    let start = max 0.0 start
+        seq { frame c.End .. frame limit - 2 }
+        |> Seq.tryFind (fun f -> e[f] < quiet && e[f + 1] < quiet && e[f + 2] < quiet)
+        |> Option.map (fun f -> min limit (float f * frameSeconds + 0.03))
+        |> Option.defaultValue limit
     start, max 0.05 (stop - start)
 
 /// Single words are slowed (pitch preserved) and given a little breathing room.
