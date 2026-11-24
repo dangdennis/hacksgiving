@@ -1,6 +1,7 @@
+bin/
+obj/
+data/
 __pycache__/
-*.pyc
 .venv/
 venv/
 .env
-.wheels/
