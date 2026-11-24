@@ -59,7 +59,7 @@ The script publishes a self-contained Linux binary, pushes it and the clip libra
 The Claude API key goes through a Sprites connector, so it never sits on the Sprite. Create an Anthropic connector in the Fly dashboard, then deploy with its gateway URL:
 
 ```sh
-REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/<provider>/<connection_id> deploy/sprite.sh remy
+REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id> deploy/sprite.sh remy
 ```
 
 ## Credits

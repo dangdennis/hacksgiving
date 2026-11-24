@@ -24,19 +24,21 @@ if ! sprite list 2>/dev/null | grep -qw "$NAME"; then
   sprite create --skip-console "$NAME"
 fi
 
+x() { sprite exec -s "$NAME" --no-stdin -- "$@"; }
+HOME_DIR=$(x sh -c 'echo $HOME' | tr -d '\r')
+
 echo "==> Installing ffmpeg"
-sprite exec -s "$NAME" -- sh -c 'command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)'
+x sh -c 'command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null)'
 
 echo "==> Uploading app and clip library"
-sprite file push -s "$NAME" "$OUT/remy.tgz" /tmp/remy.tgz
-sprite exec -s "$NAME" -- sh -c 'rm -rf ~/remy && mkdir -p ~/remy && tar -xzf /tmp/remy.tgz -C ~/remy --strip-components=1 && rm /tmp/remy.tgz'
+sprite file push -s "$NAME" "$OUT/remy.tgz" "$HOME_DIR/remy.tgz"
+x sh -c 'rm -rf ~/remy && mkdir -p ~/remy && tar -xzf ~/remy.tgz -C ~/remy --strip-components=1 && rm ~/remy.tgz'
 
 echo "==> (Re)starting service"
-HOME_DIR=$(sprite exec -s "$NAME" -- sh -c 'echo $HOME' | tr -d '\r')
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$HOME_DIR/remy/data"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
-sprite exec -s "$NAME" -- sprite-env services delete remy >/dev/null 2>&1 || true
-sprite exec -s "$NAME" -- sprite-env services create remy --cmd "$HOME_DIR/remy/Remy" \
+x sprite-env services delete remy >/dev/null 2>&1 || true
+x sprite-env services create remy --cmd "$HOME_DIR/remy/Remy" \
   --dir "$HOME_DIR/remy" --env "$ENV" --http-port 8080 --no-stream
 
 sprite info -s "$NAME"
