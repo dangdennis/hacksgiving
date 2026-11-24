@@ -7,8 +7,6 @@ open System.IO
 open System.Threading.Tasks
 open Remy.Corpus
 
-let private clamp lo hi (x: float) = max lo (min hi x)
-
 /// Whisper's word boundaries are only approximate, and in connected speech it
 /// often makes neighbouring words touch. So cut at the quietest 10 ms frame
 /// near each boundary: inside a real pause when there is one (leaving a little

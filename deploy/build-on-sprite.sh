@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Runs ON the Sprite: installs the toolchain, builds the clip library and the
+# F# app, then (re)starts the Remy service. Safe to re-run; finished steps are skipped.
+#
+# Layout on the Sprite:
+#   ~/remy/src    source tree (replaced on every deploy)
+#   ~/remy/data   clip library: raw/*.mp3, words/*.json, words/*.energy (kept between deploys)
+#   ~/remy/venv   Python env for Whisper
+#   ~/remy/app    published F# binary
+set -euo pipefail
+R=$HOME/remy
+SRC=$R/src
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+echo "==> Toolchain"
+command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null; }
+if ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+  bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$HOME/.dotnet" >/dev/null
+fi
+[ -x "$R/venv/bin/python" ] || uv venv -q "$R/venv"
+"$R/venv/bin/python" -c 'import faster_whisper' 2>/dev/null || uv pip install -q --python "$R/venv/bin/python" faster-whisper numpy
+
+echo "==> Clip library"
+mkdir -p "$R/data"
+ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/data
+"$R/venv/bin/python" "$SRC/corpus/fetch.py"
+"$R/venv/bin/python" "$SRC/corpus/transcribe.py"
+
+echo "==> F# build"
+dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
+rm -rf "$R/app" && mv "$R/app.new" "$R/app"
+
+echo "==> Service"
+ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet"
+[ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
+sprite-env services delete remy >/dev/null 2>&1 || true
+sprite-env services create remy --cmd "$R/app/Remy" --dir "$R/app" --env "$ENV" --http-port 8080 --no-stream >/dev/null
+for i in $(seq 1 30); do curl -sf localhost:8080/healthz && echo && exit 0; sleep 1; done
+echo "Remy did not come up; see /.sprite/logs/services/remy.log" >&2; exit 1

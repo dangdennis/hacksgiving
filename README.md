@@ -28,39 +28,30 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 - `POST /api/say {"message"}`: "repeat after me". Splices the text directly, without Claude.
 - `GET /api/sources`: the recordings in the library and their licenses.
 
-## Build the clip library
-
-```sh
-pip install faster-whisper
-python3 corpus/fetch.py        # data/raw/*.mp3
-python3 corpus/transcribe.py   # data/words/*.json (set WHISPER_MODEL to change the model; default small.en)
-```
-
-To add voices, add entries to `corpus/sources.json` (public-domain recordings only) and rerun both scripts.
-
-## Run locally
-
-Needs the .NET 10 SDK and ffmpeg.
-
-```sh
-export ANTHROPIC_API_KEY=...
-REMY_DATA=$PWD/data dotnet run --project src/Remy --no-launch-profile
-```
-
 ## Deploy to a Sprite
+
+Everything is built on the Sprite itself. Your machine only needs the `sprite` CLI and git.
 
 ```sh
 sprite login
 deploy/sprite.sh remy
 ```
 
-The script publishes a self-contained Linux binary, pushes it and the clip library to the Sprite, installs ffmpeg, and runs Remy as a Sprite service on port 8080.
+`deploy/sprite.sh` uploads the source tree and runs `deploy/build-on-sprite.sh` on the Sprite. That script:
+
+1. Installs ffmpeg, the .NET 10 SDK, and a Python environment with faster-whisper.
+2. Downloads the recordings in `corpus/sources.json` and transcribes them with word timestamps. Both steps skip files that are already done, and the library in `~/remy/data` is kept between deploys.
+3. Builds the F# app with `dotnet publish` and runs it as a Sprite service on port 8080.
+
+To add voices, add entries to `corpus/sources.json` (public-domain recordings only) and deploy again.
 
 The Claude API key goes through a Sprites connector, so it never sits on the Sprite. Create an Anthropic connector in the Fly dashboard, then deploy with its gateway URL:
 
 ```sh
 REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id> deploy/sprite.sh remy
 ```
+
+To work on the code inside the Sprite instead, open a shell with `sprite console -s remy`. The source is in `~/remy/src`, and you can re-run `bash ~/remy/src/deploy/build-on-sprite.sh` there.
 
 ## Credits
 
