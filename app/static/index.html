@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hacksgiving Host</title>
+<style>
+  :root { --bg:#fbf6ef; --fg:#2b2118; --muted:#7a6a5a; --card:#fff; --accent:#b4531a; --line:#e8dccd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1612; --fg:#f3e9dd; --muted:#a89784; --card:#271f19; --accent:#e07a3c; --line:#3a2f26; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px; display:flex; flex-direction:column; min-height:100vh; }
+  h1 { margin:0 0 4px; font-size:1.6rem; } p.sub { margin:0 0 16px; color:var(--muted); }
+  #log { flex:1; display:flex; flex-direction:column; gap:12px; }
+  .msg { padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .me { align-self:flex-end; background:var(--accent); color:#fff; border-color:transparent; }
+  .err { color:#c0392b; }
+  form { display:flex; gap:8px; margin-top:16px; position:sticky; bottom:0; background:var(--bg); padding:8px 0; }
+  input { flex:1; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
+  button { padding:12px 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🦃 Hacksgiving Host</h1>
+  <p class="sub">Your Thanksgiving planning agent. Try: “I have a 16 lb turkey and want to eat at 5pm Thursday with stuffing, green beans and pie. Give me a timeline.”</p>
+  <div id="log"></div>
+  <form id="f">
+    <input id="q" autocomplete="off" placeholder="Ask the host…" required>
+    <button id="b">Send</button>
+  </form>
+</main>
+<script>
+  const log = document.getElementById('log'), f = document.getElementById('f'), q = document.getElementById('q'), b = document.getElementById('b');
+  let sid = null;
+  function add(text, cls) { const d = document.createElement('div'); d.className = 'msg ' + (cls || ''); d.textContent = text; log.appendChild(d); d.scrollIntoView({block:'end'}); return d; }
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = q.value.trim(); if (!text) return;
+    add(text, 'me'); q.value = ''; b.disabled = true;
+    const pending = add('Thinking…');
+    try {
+      const r = await fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ message:text, session_id:sid }) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || r.statusText);
+      sid = data.session_id; pending.textContent = data.reply;
+    } catch (err) { pending.textContent = 'Error: ' + err.message; pending.classList.add('err'); }
+    b.disabled = false; q.focus();
+  });
+</script>
+</body>
+</html>
