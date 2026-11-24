@@ -51,6 +51,8 @@ The Claude API key goes through a Sprites connector, so it never sits on the Spr
 REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id> deploy/sprite.sh remy
 ```
 
+The Sprite remembers the URL (in `~/remy/anthropic-base-url`), so later deploys don't need it. To find the connection ID, run `curl -s https://api.sprites.dev/v1/gateway/list` inside the Sprite.
+
 To work on the code inside the Sprite instead, open a shell with `sprite console -s remy`. The source is in `~/remy/src`, and you can re-run `bash ~/remy/src/deploy/build-on-sprite.sh` there.
 
 ## Credits

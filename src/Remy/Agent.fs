@@ -26,7 +26,9 @@ For each message:
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
    works. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
-5. Finish with the JSON reply: "intended" is what you meant to say in plain English, "clips" the clip ids in playback order.
+5. Finish with the JSON reply. "clips" is the clip ids in playback order. "intended" is the answer you were trying
+   to give, written as Remy saying it in plain English, one or two sentences. It is shown as a caption, so do not
+   mention the clip library, recordings or missing words in it.
 Only use clip ids that a tool returned in this conversation."""
 
 let private schema (o: obj) = JsonSerializer.SerializeToElement o

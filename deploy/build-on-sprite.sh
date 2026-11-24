@@ -34,6 +34,9 @@ dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
 rm -rf "$R/app" && mv "$R/app.new" "$R/app"
 
 echo "==> Service"
+# Remember the connector URL so later deploys without it keep using it.
+if [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ]; then echo "$REMY_ANTHROPIC_BASE_URL" > "$R/anthropic-base-url"
+elif [ -f "$R/anthropic-base-url" ]; then REMY_ANTHROPIC_BASE_URL=$(cat "$R/anthropic-base-url"); fi
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
 sprite-env services delete remy >/dev/null 2>&1 || true
