@@ -20,7 +20,7 @@ type SignInIn = { code: string }
 type ShareIn = { reply_id: string; include_question: bool }
 
 /// A reply kept briefly in memory so the visitor can choose to share it.
-type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[] }
+type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[]; Timeline: Render.Segment' list }
 
 let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj |> Option.defaultValue fallback
 
@@ -152,15 +152,18 @@ let main args =
                     let! reply = Agent.respond client lib learner.Wish (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
+                    let mutable timeline : Render.Segment' list = []
                     if not reply.Clips.IsEmpty then
-                        let! mp3 = Render.render rawDir reply.Clips
-                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3 }
+                        let! mp3, tl = Render.render rawDir reply.Clips
+                        timeline <- tl
+                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3; Timeline = tl }
                         Memory.remember acct.Id sid body.message reply.Intended (reply.Clips |> List.map _.Id)
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
                            note = Option.toObj reply.Note
                            reply_id = replyId
+                           timeline = timeline
                            audio = (if isNull replyId then null else $"/api/audio/{replyId}")
                            clips = reply.Clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
                 with
@@ -183,10 +186,10 @@ let main args =
             let clips = parts |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
             let missing = parts |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
             if clips.IsEmpty then return Results.BadRequest {| error = "none of those words are in the library"; missing = missing |} else
-            let! mp3 = Render.render rawDir clips
-            let replyId = store { Question = None; Caption = (clips |> List.map _.Text |> String.concat " "); Clips = clipInfo clips; Mp3 = mp3 }
+            let! mp3, timeline = Render.render rawDir clips
+            let replyId = store { Question = None; Caption = (clips |> List.map _.Text |> String.concat " "); Clips = clipInfo clips; Mp3 = mp3; Timeline = timeline }
             return Results.Ok
-                {| audio = $"/api/audio/{replyId}"; reply_id = replyId; missing = missing
+                {| audio = $"/api/audio/{replyId}"; reply_id = replyId; missing = missing; timeline = timeline
                    clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
         })).RequireRateLimiting("say") |> ignore
 
@@ -227,7 +230,7 @@ let main args =
                     lib.Cover "hello my friends this is the radio and I am here with you"
                     |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
                 if clips.IsEmpty then return Results.NotFound() else
-                let! mp3 = Render.render rawDir clips
+                let! mp3, _ = Render.render rawDir clips
                 greeting <- Some (lib.WordCount, mp3)
                 return Results.File(mp3, "audio/mpeg")
         })) |> ignore
@@ -281,7 +284,7 @@ let main args =
                 match t.ClipIds |> List.choose (currentLib().TryClip) with
                 | [] -> return Results.NotFound()
                 | clips ->
-                    let! mp3 = Render.render rawDir clips
+                    let! mp3, _ = Render.render rawDir clips
                     return Results.File(mp3, "audio/mpeg")
         })).RequireRateLimiting("say") |> ignore
     app.MapDelete("/api/history/{sid}", Func<string, HttpContext, IResult>(fun sid ctx ->
@@ -298,7 +301,7 @@ let main args =
         match recent.TryGetValue(if isNull body.reply_id then "" else body.reply_id) with
         | true, r ->
             let q = if body.include_question then r.Question else None
-            let id = Share.create q r.Caption r.Clips r.Mp3
+            let id = Share.create q r.Caption r.Clips r.Mp3 r.Timeline
             Results.Ok {| url = $"/r/{id}" |}
         | _ -> Results.NotFound {| error = "That reply has expired; ask Remy again to share a fresh one." |})).RequireRateLimiting("say") |> ignore
 

@@ -9,30 +9,32 @@ open System.Text.Json
 
 type ClipInfo = { text: string; source: string }
 
-type Shared = { Id: string; Question: string option; Caption: string; Clips: ClipInfo list; Audio: byte[] }
+type Shared = { Id: string; Question: string option; Caption: string; Clips: ClipInfo list; Audio: byte[]; Timeline: string }
 
 let private alphabet = "abcdefghijkmnpqrstuvwxyz23456789" // no look-alikes (l/1, o/0)
 
 let private newId () =
     RandomNumberGenerator.GetBytes 8 |> Array.map (fun b -> alphabet[int b % alphabet.Length]) |> String
 
-let create (question: string option) (caption: string) (clips: ClipInfo list) (audio: byte[]) =
+let create (question: string option) (caption: string) (clips: ClipInfo list) (audio: byte[]) (timeline: obj) =
     let id = newId ()
     use con = Db.openConn ()
-    Db.exec con "INSERT INTO shares(id, question, caption, clips, audio) VALUES ($id, $q, $c, $cl, $a)"
+    Db.exec con "INSERT INTO shares(id, question, caption, clips, audio, timeline) VALUES ($id, $q, $c, $cl, $a, $t)"
         [ "$id", box id; "$q", box (Option.toObj question); "$c", box caption
-          "$cl", box (JsonSerializer.Serialize clips); "$a", box audio ]
+          "$cl", box (JsonSerializer.Serialize clips); "$a", box audio
+          "$t", box (JsonSerializer.Serialize(timeline, JsonSerializerOptions(PropertyNamingPolicy = JsonNamingPolicy.CamelCase))) ]
     id
 
 let get (id: string) : Shared option =
     if String.IsNullOrEmpty id || id.Length > 16 || id |> Seq.exists (fun ch -> not (alphabet.Contains ch)) then None else
     use con = Db.openConn ()
-    Db.query con "SELECT question, caption, clips, audio FROM shares WHERE id = $id" [ "$id", box id ] (fun r ->
+    Db.query con "SELECT question, caption, clips, audio, coalesce(timeline, '[]') FROM shares WHERE id = $id" [ "$id", box id ] (fun r ->
         { Id = id
           Question = (if r.IsDBNull 0 then None else Some(r.GetString 0))
           Caption = r.GetString 1
           Clips = JsonSerializer.Deserialize<ClipInfo list>(r.GetString 2)
-          Audio = r.GetFieldValue<byte[]> 3 })
+          Audio = r.GetFieldValue<byte[]> 3
+          Timeline = r.GetString 4 })
     |> List.tryHead
 
 let private h (s: string) = WebUtility.HtmlEncode s

@@ -193,6 +193,37 @@ let private gesture (g: Gesture) (seed: int) : Layer list * string =
         [ L (synth "0.18*sin(2*PI*(650*t-700*t*t))*(1-t/0.4)" 0.4) "" 0.0; L v "bandpass=f=1000:t=h:w=900" 0.05
           L (fst (clicks r 0.12)) "highpass=f=700" (0.05 + d) ], "adelay=110:all=1"
 
+// ---------- timeline: what plays when, for visuals synced to the audio ----------
+
+/// One stretch of the rendered audio: speech from a recording, or a gesture.
+type Segment' = { Start: float; End: float; Kind: string; Source: string; Text: string; Gesture: string }
+
+let private inv = Globalization.CultureInfo.InvariantCulture
+let private num (s: string) = Double.Parse(s, inv)
+
+/// Length of one synthesised input, read off its ffmpeg arguments (-t for noise, d= for aevalsrc).
+let private inputSeconds (input: string list) =
+    match input |> List.tryFindIndex ((=) "-t") with
+    | Some i -> num input[i + 1]
+    | None ->
+        let m = Text.RegularExpressions.Regex.Match(List.last input, @":d=([0-9.]+)$")
+        if m.Success then num m.Groups[1].Value else 0.0
+
+/// Extra length a post-filter chain adds (apad pads the end, adelay shifts the start).
+let private postSeconds (post: string) =
+    let pads = Text.RegularExpressions.Regex.Matches(post, @"apad=pad_dur=([0-9.]+)") |> Seq.sumBy (fun m -> num m.Groups[1].Value)
+    let delays = Text.RegularExpressions.Regex.Matches(post, @"adelay=([0-9]+)") |> Seq.sumBy (fun m -> num m.Groups[1].Value / 1000.0)
+    pads + delays
+
+let private gestureSeconds (g: Gesture) (seed: int) (extra: string) =
+    let layers, post = gesture g seed
+    let body = layers |> List.map (fun l -> l.At + inputSeconds l.Input) |> List.max
+    body + postSeconds post + postSeconds extra
+
+let private speechSeconds (c: Clip) =
+    let _, dur = cutWindow c
+    if c.IsSingleWord then dur / singleWordTempo + 0.2 else dur
+
 /// Add one gesture's inputs to `args` and its sub-graph (ending in [label]) to `chains`.
 let private addGesture (args: ResizeArray<string>) (chains: ResizeArray<string>) (inputIndex: int ref) (g: Gesture) (seed: int) (label: string) (extra: string) =
     let layers, post = gesture g seed
@@ -236,7 +267,8 @@ let private finish (args: ResizeArray<string>) (chains: ResizeArray<string>) (la
     args.AddRange [ "-filter_complex"; graph; "-map"; "[out]"; "-c:a"; "libmp3lame"; "-q:a"; "4"; "-f"; "mp3"; "pipe:1" ]
     runFfmpeg args
 
-let render (rawDir: string) (clips: Clip list) : Task<byte[]> =
+/// Splice the clips with Remy's sounds into an MP3, and say what plays when.
+let render (rawDir: string) (clips: Clip list) : Task<byte[] * Segment' list> =
     if List.isEmpty clips then invalidArg "clips" "no clips"
     let seed = fnv (clips |> List.map _.Id |> String.concat "|")
     let rng = Random seed
@@ -250,6 +282,18 @@ let render (rawDir: string) (clips: Clip list) : Task<byte[]> =
                   yield Fx(g, rng.Next())
               yield Speech c
           yield Fx((if rng.Next 2 = 0 then PowerDown else WindDown), rng.Next()) ]
+    let timeline =
+        let mutable t = 0.0
+        [ for seg in segments do
+            let start = t
+            match seg with
+            | Speech c ->
+                t <- t + speechSeconds c
+                yield { Start = start; End = t; Kind = "speech"; Source = c.Source.Id; Text = c.Text; Gesture = "" }
+            | Fx (g, sd) ->
+                t <- t + gestureSeconds g sd ""
+                yield { Start = start; End = t; Kind = "gesture"; Source = ""; Text = ""; Gesture = (sprintf "%A" g).ToLowerInvariant() } ]
+        |> List.map (fun x -> { x with Start = Math.Round(x.Start, 3); End = Math.Round(x.End, 3) })
     let args = ResizeArray<string>([ "-nostdin"; "-v"; "error" ])
     let chains = ResizeArray<string>()
     let next = ref 0
@@ -266,7 +310,10 @@ let render (rawDir: string) (clips: Clip list) : Task<byte[]> =
                 chains.Add $"[{k}:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,speechnorm=e=8:r=0.0001:l=1,afade=t=in:d=0.015,areverse,afade=t=in:d=0.02,areverse{slow},aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono[{label}]"
             | Fx (g, sd) -> addGesture args chains next g sd label ""
             yield label ]
-    finish args chains labels
+    task {
+        let! mp3 = finish args chains labels
+        return mp3, timeline
+    }
 
 /// Every gesture once, with pauses between: for auditioning the palette
 /// (served at /api/dev/sounds with REMY_DEV=1). `variant` picks different seeds.

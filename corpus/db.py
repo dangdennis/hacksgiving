@@ -138,6 +138,8 @@ def connect(path=DB_PATH):
     # columns added after the first release
     if "kind" not in {r[1] for r in con.execute("PRAGMA table_info(ingests)")}:
         con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
+    if "timeline" not in {r[1] for r in con.execute("PRAGMA table_info(shares)")}:
+        con.execute("ALTER TABLE shares ADD COLUMN timeline TEXT")   # JSON: what plays when, for the robot
     if "account_id" not in {r[1] for r in con.execute("PRAGMA table_info(conversations)")}:
         con.execute("ALTER TABLE conversations ADD COLUMN account_id INTEGER")
     return con
