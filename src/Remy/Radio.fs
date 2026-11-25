@@ -246,6 +246,7 @@ type Station(client: AnthropicClient, currentLib: unit -> Library, rawDir: strin
         }
 
     /// A line straight from the tapes, no Claude: for changing the subject on a screened call.
+    /// (Every word of the brush-off lines is on that host's own tapes.)
     let fromTapes (lib: Library) (h: Host) (text: string) : Task<Spoken option> =
         task {
             let clips = (voiceOf lib h).Cover text |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
@@ -321,8 +322,8 @@ type Station(client: AnthropicClient, currentLib: unit -> Library, rawDir: strin
             | Some { Screened = Some reason } ->
                 progress $"Screened as {reason}: the hosts change the subject (no Claude call)"
                 let lib = currentLib ()
-                let! a = fromTapes lib volta "Well, my friend, let us talk of something else."
-                let! b = fromTapes lib moth "Oh dear me. Now, where were we?"
+                let! a = fromTapes lib volta "Well, my friend, let us talk about something new."
+                let! b = fromTapes lib moth "Oh dear, what a thing to say! Now, where were we?"
                 match! assemble ([ a; b ] |> List.choose id) with
                 | None -> return None
                 | Some (lines, timeline, mp3) -> return Some { Lines = lines; Timeline = timeline; Mp3 = mp3; Screened = Some reason; Lead = None }
