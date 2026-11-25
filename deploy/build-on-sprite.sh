@@ -48,6 +48,10 @@ if [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ]; then echo "$REMY_ANTHROPIC_BASE_URL" >
 elif [ -f "$R/anthropic-base-url" ]; then REMY_ANTHROPIC_BASE_URL=$(cat "$R/anthropic-base-url"); fi
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1,REMY_PYTHON=$R/venv/bin/python,REMY_INGEST=$SRC/corpus/ingest.py"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
+# speech-to-text for voice input (keeps Whisper loaded; local only)
+sprite-env services delete remy-stt >/dev/null 2>&1 || true
+sprite-env services create remy-stt --cmd "$R/venv/bin/python" --args "$SRC/corpus/stt_server.py" \
+  --dir "$R" --env "WHISPER_THREADS=4" --no-stream >/dev/null
 sprite-env services delete remy >/dev/null 2>&1 || true
 pkill -f "corpus/ingest.py add" 2>/dev/null || true   # a learner job interrupted by the restart is retried
 sprite-env services create remy --cmd "$R/app/Remy" --dir "$R/app" --env "$ENV" --http-port 8080 --no-stream >/dev/null

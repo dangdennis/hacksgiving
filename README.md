@@ -61,6 +61,8 @@ Proactive chapters use at most half the daily chapter budget, so words people ac
 
 - `POST /api/ask {"message", "session_id"?}`: Remy answers the question in spliced audio.
 - `POST /api/say {"message"}`: "repeat after me". Splices the text directly, without Claude.
+- `POST /api/transcribe` (body: a recording): voice input. The page records up to 15 seconds with the browser's MediaRecorder; Remy forwards it to `corpus/stt_server.py`, a local Whisper (`base.en`) service on the Sprite that keeps the model loaded (about 1 s per question). Recordings are decoded in memory and never stored.
+- `GET /api/history/<session>` and `DELETE /api/history/<session>`: a returning visitor's past exchanges (replayable), and "Forget me". The browser keeps its session id; conversations live in the `conversations` table and are deleted after 30 idle days.
 - `POST /api/share {"reply_id", "include_question"}`: save a recent reply and get a link, `/r/<id>`. The share page shows the clips, caption, audio and sources, with link-preview tags. Shared replies, including their MP3, are kept in the `shares` table; the question is saved only if the visitor chooses to include it.
 - `GET /api/sources`: the recordings in the library and their licenses.
 - `GET /api/learning`: vocabulary size, words being learned, and words recently learned.

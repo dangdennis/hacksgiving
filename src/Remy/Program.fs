@@ -145,6 +145,27 @@ let main args =
         | true, r -> Results.File(r.Mp3, "audio/mpeg")
         | _ -> Results.NotFound())) |> ignore
 
+    // Voice input: forward a recording to the local Whisper service (corpus/stt_server.py).
+    let sttUrl = env "REMY_STT_URL" "http://127.0.0.1:8081"
+    let stt = new Net.Http.HttpClient(Timeout = TimeSpan.FromSeconds 60.0)
+    app.MapPost("/api/transcribe", Func<HttpRequest, Threading.Tasks.Task<IResult>>(fun req ->
+        task {
+            if req.ContentLength.HasValue && req.ContentLength.Value > 2_000_000L then
+                return Results.Json({| error = "That recording is too long." |}, statusCode = 413) else
+            use ms = new MemoryStream()
+            do! req.Body.CopyToAsync ms
+            if ms.Length = 0L || ms.Length > 2_000_000L then
+                return Results.BadRequest {| error = "No recording received." |} else
+            try
+                use content = new Net.Http.ByteArrayContent(ms.ToArray())
+                use! r = stt.PostAsync(sttUrl + "/transcribe", content)
+                let! body = r.Content.ReadAsStringAsync()
+                return Results.Content(body, "application/json", Text.Encoding.UTF8, int r.StatusCode)
+            with e ->
+                eprintfn $"stt: {e.Message}"
+                return Results.Json({| error = "Remy's ears aren't working right now." |}, statusCode = 503)
+        })).RequireRateLimiting("say") |> ignore
+
     // Memory: a returning visitor's past exchanges, replayable; and "Forget me".
     let pastTurn (sid: string) (t: Memory.Turn) =
         let clips = t.ClipIds |> List.choose (currentLib().TryClip)

@@ -37,6 +37,9 @@
   input { flex:1; min-width:0; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
   button { padding:12px 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
   button:disabled { opacity:.5; cursor:wait; }
+  .mic { background:var(--card); color:var(--fg); border:1px solid var(--line); padding:12px 14px; }
+  .mic.rec { background:#c92a2a; color:#fff; border-color:transparent; animation:blink .6s infinite alternate; }
+  .note { align-self:center; color:var(--muted); font-size:.85rem; }
   footer { margin-top:28px; color:var(--muted); font-size:.85rem; }
   #learning { margin-top:24px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.92rem; color:var(--muted); }
   #learning b { color:var(--fg); font-weight:600; }
@@ -58,6 +61,7 @@
 </main>
 <form id="f"><div>
   <input id="q" autocomplete="off" placeholder="Ask Remy…" required>
+  <button type="button" id="mic" class="mic" title="Speak your question (click to start, click again to stop)" aria-label="Speak your question" hidden>🎙</button>
   <button id="b">Ask</button>
 </div></form>
 <script>
@@ -172,6 +176,40 @@
     } catch {}
   }
   refreshLearning(); setInterval(refreshLearning, 30000);
+  // Voice input: record in the browser, transcribe with Whisper on the Sprite, then ask.
+  (() => {
+    const mic = $('mic');
+    if (!navigator.mediaDevices || !window.MediaRecorder) return;
+    mic.hidden = false;
+    let rec = null, timer = null;
+    const note = (t) => { const n = el('div', 'note', t); log.appendChild(n); n.scrollIntoView({ block: 'end' }); };
+    mic.addEventListener('click', async () => {
+      if (rec && rec.state === 'recording') { rec.stop(); return; }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch { note("Remy can't hear you: microphone access was blocked."); return; }
+      const chunks = [];
+      rec = new MediaRecorder(stream);
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = async () => {
+        clearTimeout(timer);
+        stream.getTracks().forEach(t => t.stop());
+        mic.classList.remove('rec'); mic.disabled = true;
+        const q = $('q'); const hint = q.placeholder; q.placeholder = 'Remy is listening back…';
+        try {
+          const r = await fetch('/api/transcribe', { method: 'POST', body: new Blob(chunks, { type: rec.mimeType }) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || r.statusText);
+          if (!d.text) { note("Remy didn't catch that. Try again, a little closer to the mic."); return; }
+          q.value = d.text; $('f').requestSubmit();
+        } catch (err) { note('Static only: ' + err.message); }
+        finally { mic.disabled = false; q.placeholder = hint; }
+      };
+      rec.start(); mic.classList.add('rec');
+      timer = setTimeout(() => rec.state === 'recording' && rec.stop(), 15000);
+    });
+  })();
+
   $('forget').addEventListener('click', (e) => { e.preventDefault(); forgetMe(); });
   loadHistory(); showMemory();
 
