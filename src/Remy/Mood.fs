@@ -27,11 +27,12 @@ let private http = new HttpClient(Timeout = TimeSpan.FromSeconds 8.0)
 let private moods = [ "curious"; "happy"; "shy"; "proud"; "confused"; "sleepy"; "excited" ]
 
 let private questions =
-    dict [
-        for m in moods -> $"is_{m}", {| ``type`` = "noul"; instructions = $"Does the robot's answer sound {m}?" |}
-        "is_energetic", {| ``type`` = "noul"; instructions = "Is the robot's answer lively and energetic rather than calm?" |}
-        "is_warm", {| ``type`` = "noul"; instructions = "Is this a warm, emotional, human moment?" |}
-        "is_digital", {| ``type`` = "noul"; instructions = "Is the topic technical, mechanical or about machines and computers?" |} ]
+    let q (text: string) = {| ``type`` = "noul"; instructions = text |}
+    dict (
+        [ for m in moods do yield $"is_{m}", q $"Does the robot's answer sound {m}?" ]
+        @ [ "is_energetic", q "Is the robot's answer lively and energetic rather than calm?"
+            "is_warm", q "Is this a warm, emotional, human moment?"
+            "is_digital", q "Is the topic technical, mechanical or about machines and computers?" ])
 
 /// Ask Jev about this exchange. Never throws: falls back to a neutral mood.
 let decide (question: string) (caption: string) : Threading.Tasks.Task<Mood> =
