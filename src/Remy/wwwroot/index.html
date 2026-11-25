@@ -11,6 +11,7 @@
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
   main { max-width:760px; margin:0 auto; padding:24px 16px 180px; }
   header { display:flex; align-items:center; gap:16px; margin-bottom:20px; }
+  nav.top { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px 18px; font-size:.92rem; margin:0 0 12px; } nav.top a { color:var(--accent2); }
   .face { width:72px; height:72px; border-radius:18px; background:var(--card); border:2px solid var(--line); display:grid; place-items:center; position:relative; flex:none; }
   .eyes { display:flex; gap:12px; } .eye { width:14px; height:14px; border-radius:50%; background:var(--accent2); transition:transform .1s; }
   .grill { position:absolute; bottom:12px; width:36px; height:6px; border-radius:3px; background:repeating-linear-gradient(90deg,var(--muted) 0 3px,transparent 3px 6px); }
@@ -66,6 +67,7 @@
 </head>
 <body>
 <main>
+  <nav class="top"><a href="/radio.html">📻 Radio</a><a href="/stats.html">Library stats</a><a href="/faq.html">FAQ</a></nav>
   <div class="stage" id="stage"></div>
   <header>
     <div class="face" id="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div><div class="grill"></div></div>
@@ -75,7 +77,6 @@
   <p id="memory" class="memo" hidden>Remy remembers your conversation on this device. <a href="#" id="forget">Forget me</a></p>
   <p id="who" class="memo" hidden></p>
   <section id="learning" hidden></section>
-  <p style="font-size:.9rem;margin:10px 0 0"><a href="/radio.html" style="color:var(--accent2)">📻 Tune Remy's radio &rarr;</a> &nbsp;·&nbsp; <a href="/stats.html" style="color:var(--accent2)">Library stats &rarr;</a> &nbsp;·&nbsp; <a href="/faq.html" style="color:var(--accent2)">FAQ</a></p>
 </main>
 <form id="signin" hidden><div>
   <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
