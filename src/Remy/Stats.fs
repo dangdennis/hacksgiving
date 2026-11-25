@@ -34,6 +34,18 @@ let private notForDisplay = Learner.notToLearn
 
 let private avgOrNull (v: obj) = if v = box DBNull.Value || isNull v then null else box (Math.Round(Convert.ToDouble v, 2))
 
+/// Claude spend: totals only (the stats page is public; per-account detail is in deploy/invites.py list).
+let private spend () =
+    use con = Db.openConn ()
+    let one sql = Db.query con sql [] (fun r -> if r.IsDBNull 0 then 0.0 else r.GetDouble 0) |> List.head
+    let replyCost7 = one "SELECT sum(cost_usd) FROM usage WHERE kind = 'reply' AND at >= datetime('now', '-7 days')"
+    let replies7 = one "SELECT count(*) FROM replies WHERE at >= datetime('now', '-7 days')"
+    {| today_usd = Math.Round(Usage.spentToday (), 3)
+       daily_usd = Usage.dailyUsd
+       learner_today_usd = Math.Round(Usage.learnerSpentToday (), 3)
+       learner_daily_usd = Usage.learnerDailyUsd
+       per_reply_usd = (if replies7 > 0.0 then box (Math.Round(replyCost7 / replies7, 3)) else null) |}
+
 let compute (lib: Library) (proactive: obj) =
     use con = Db.openConn ()
     let common = Db.query con "SELECT word FROM common_words ORDER BY rank" [] (fun r -> r.GetString 0) |> Array.ofList
@@ -83,4 +95,5 @@ let compute (lib: Library) (proactive: obj) =
        missing_common = missingCommon
        effort = {| effort with window = window; total_replies = totalReplies |}
        chapters = chapters
-       proactive = proactive |}
+       proactive = proactive
+       spend = spend () |}

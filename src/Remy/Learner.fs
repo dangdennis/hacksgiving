@@ -198,7 +198,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
             messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam ask)))
             let mutable fin = false
             let mutable step = 0
-            while not fin && step < 16 do
+            while not fin && step < 16 && Usage.learnerMayRun () do
                 step <- step + 1
                 let! resp =
                     client.Beta.Messages.Create(
@@ -209,7 +209,9 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                             Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
                             OutputConfig = BetaOutputConfig(Effort = Effort.Medium),
                             Betas = [ "server-side-fallback-2026-07-01" ],
-                            Fallbacks = BetaFallbacksParam(Default())))
+                            Fallbacks = BetaFallbacksParam(Default()),
+                            CacheControl = BetaCacheControlEphemeral()))
+                Usage.record None "learner" Agent.model resp
                 match resp.StopReason.Raw() with
                 | "tool_use" ->
                     messages.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(Agent.toParams resp))))
@@ -316,7 +318,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                     if nudged then do! Task.Delay(TimeSpan.FromSeconds 5.0, ct)
                     let budget () = min sectionsPerJob (sectionsPerDay - addedToday None)
                     let due = DateTime.UtcNow - lastRun >= TimeSpan.FromMinutes(float intervalMinutes)
-                    if due && budget () > 0 && libraryHours () < float libraryMaxHours then
+                    if due && budget () > 0 && libraryHours () < float libraryMaxHours && Usage.learnerMayRun () then
                         // drop words learned in the meantime
                         for w in wishes.Next 50 do if knows w then wishes.Set(w, "learned")
                         let wished = wishes.Next 5

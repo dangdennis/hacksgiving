@@ -10,6 +10,8 @@
   <ItemGroup>
     <Compile Include="Db.fs" />
     <Compile Include="Sprite.fs" />
+    <Compile Include="Auth.fs" />
+    <Compile Include="Usage.fs" />
     <Compile Include="Corpus.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />
@@ -17,7 +19,6 @@
     <Compile Include="Stats.fs" />
     <Compile Include="Share.fs" />
     <Compile Include="Memory.fs" />
-    <Compile Include="Auth.fs" />
     <Compile Include="RateLimits.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

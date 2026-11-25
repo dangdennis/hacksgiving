@@ -119,6 +119,18 @@ sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py budge
 
 A new code is printed once; copy it then.
 
+## Claude spending caps
+
+Every Claude call, for replies and the learner, is recorded in the `usage` table with its tokens and an estimated cost at list prices. Before Remy answers, it checks three budgets; when one is used up it says its batteries are flat until tomorrow instead of calling Claude.
+
+| Variable | Default | Budget |
+|---|---|---|
+| `REMY_DAILY_USD` | 5.00 | The whole app, per day |
+| `REMY_USER_DAILY_USD` | 0.50 | Each account, per day (override per account with `invites.py budget`) |
+| `REMY_LEARNER_DAILY_USD` | 1.50 | The learner's share of the daily budget |
+
+The reply loop caches the growing conversation (cached input costs about 5% of normal), which cuts the cost of each step. The stats page shows today's spend against the budget, as totals only; `invites.py list` shows each account's spend. **Also set a monthly spend limit on the API key's workspace in the Claude Console**: it's the hard backstop if everything else failed.
+
 ## Limits
 
 Every question costs Claude credits, so the public page is rate limited per visitor (by the client IP the Sprite proxy reports). Override any limit with an environment variable on the service:

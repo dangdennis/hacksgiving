@@ -54,6 +54,10 @@
 
   <div class="tiles" id="library"></div>
 
+  <h2>Claude spend today</h2>
+  <p class="note">Every reply and every learning job calls Claude, so Remy keeps a daily budget. Costs are estimates at list prices.</p>
+  <div class="tiles" id="spend"></div>
+
   <h2>1. Coverage of everyday English</h2>
   <p class="note">How many of the most common English words Remy can say. The list comes from modern text, so some words, like "video", will never be in pre-1930 recordings.</p>
   <div class="meters" id="coverage"></div>
@@ -96,6 +100,11 @@
     const r = await fetch('/api/stats'); if (!r.ok) return;
     const d = await r.json();
 
+    const sp = d.spend, usd = (x) => '$' + Number(x).toFixed(2);
+    $('spend').replaceChildren(
+      tile('Spent today', usd(sp.today_usd), `of ${usd(sp.daily_usd)} daily budget`),
+      tile('Learning', usd(sp.learner_today_usd), `of its ${usd(sp.learner_daily_usd)} share`),
+      tile('Per reply', sp.per_reply_usd == null ? '–' : usd(sp.per_reply_usd), 'average, last 7 days'));
     $('library').replaceChildren(
       tile('Vocabulary', fmt(d.library.vocabulary), 'distinct words'),
       tile('Recordings', fmt(d.library.recordings), `${d.library.hours} hours of audio`),

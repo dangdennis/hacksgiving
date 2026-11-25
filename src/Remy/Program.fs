@@ -102,7 +102,10 @@ let main args =
     app.MapPost("/api/signout", Func<HttpContext, IResult>(fun ctx -> Auth.signOut ctx; Results.Ok {| signed_in = false |})) |> ignore
     app.MapGet("/api/me", Func<HttpContext, obj>(fun ctx ->
         match Auth.account ctx with
-        | Some a -> box {| signed_in = true; label = a.Label |}
+        | Some a ->
+            let budget = Usage.budgetFor a
+            box {| signed_in = true; label = a.Label
+                   budget_used = Math.Round(min 1.0 (Usage.spentTodayBy a.Id / max 0.0001 budget), 2) |}
         | None -> box {| signed_in = false |})) |> ignore
 
     app.MapPost("/api/ask", Func<AskIn, HttpContext, Threading.Tasks.Task<IResult>>(fun body ctx ->
@@ -110,6 +113,9 @@ let main args =
             match Auth.account ctx with
             | None -> return needSignIn ()
             | Some acct ->
+            match Usage.blockReason acct with
+            | Some reason -> return Results.Json({| error = reason; budget = true |}, statusCode = 429)
+            | None ->
             if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |}
             elif body.message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}
@@ -123,7 +129,7 @@ let main args =
                 try
                     let lib = currentLib ()
                     let clock = Diagnostics.Stopwatch.StartNew()
-                    let! reply = Agent.respond client lib learner.Wish history body.message
+                    let! reply = Agent.respond client lib learner.Wish (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     if not reply.Clips.IsEmpty then

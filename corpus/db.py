@@ -106,6 +106,19 @@ CREATE TABLE IF NOT EXISTS sessions (          -- signed-in browsers
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS usage (             -- every Claude call, for budgets
+  id                 INTEGER PRIMARY KEY,
+  at                 TEXT NOT NULL DEFAULT (datetime('now')),
+  account_id         INTEGER,              -- NULL for the learner
+  kind               TEXT NOT NULL,        -- 'reply' | 'learner'
+  model              TEXT NOT NULL,
+  input_tokens       INTEGER NOT NULL,
+  output_tokens      INTEGER NOT NULL,
+  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd           REAL NOT NULL         -- estimate at list prices
+);
+CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

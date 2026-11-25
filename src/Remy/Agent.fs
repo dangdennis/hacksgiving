@@ -134,7 +134,7 @@ let private parseReply (lib: Library) (json: string) =
       Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
-let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     // count rewording attempts and missing words, then pass them on to the wishlist
     let coverCalls = ref 0
     let missingFirst = ref None
@@ -161,8 +161,11 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
                     Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
                     OutputConfig = BetaOutputConfig(Effort = Effort.Medium, Format = outputFormat),
                     Betas = [ "server-side-fallback-2026-07-01" ],
-                    Fallbacks = BetaFallbacksParam(Default()))
+                    Fallbacks = BetaFallbacksParam(Default()),
+                    // each step resends the growing conversation: cache it (cached input costs ~5%)
+                    CacheControl = BetaCacheControlEphemeral())
             let! resp = client.Beta.Messages.Create p
+            onUsage resp
             match resp.StopReason.Raw() with
             | "tool_use" ->
                 messages.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(toParams resp))))

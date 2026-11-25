@@ -226,7 +226,7 @@
     $('signin').hidden = me.signed_in; $('f').hidden = !me.signed_in;
     const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
     if (me.signed_in) {
-      who.append(`Signed in (${me.label}). `);
+      who.append(`Signed in (${me.label}). Today's battery: ${Math.round((1 - me.budget_used) * 100)}% left. `);
       const out = el('a', null, 'Sign out'); out.href = '#'; who.append(out);
       out.addEventListener('click', async (e) => { e.preventDefault(); await fetch('/api/signout', { method: 'POST' }); location.reload(); });
       loadHistory(); showMemory();
