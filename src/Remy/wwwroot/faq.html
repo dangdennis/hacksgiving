@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remy FAQ</title>
+<style>
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; } }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 48px; }
+  a { color:var(--accent2); }
+  h1 { margin:0 0 4px; font-size:1.6rem; } .sub { color:var(--muted); margin:0 0 14px; }
+  nav { display:flex; flex-wrap:wrap; gap:6px 14px; margin:0 0 20px; font-size:.92rem; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:4px 18px 10px; margin-bottom:14px; scroll-margin-top:12px; }
+  h2 { font-size:1.15rem; margin:16px 0 4px; color:var(--accent); }
+  h3 { font-size:1rem; margin:16px 0 2px; }
+  p { margin:2px 0 8px; }
+  ul { padding-left:1.2em; margin:4px 0 10px; } li { margin:3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/">&larr; Back to Remy</a></p>
+  <h1>Remy FAQ</h1>
+  <p class="sub">Everything about the little robot with the broken voice box.</p>
+  <nav aria-label="Sections">
+    <a href="#about">About Remy</a><a href="#talking">How Remy talks</a><a href="#learning">How Remy learns</a>
+    <a href="#radio">The radio</a><a href="#access">Invite codes and costs</a><a href="#privacy">Privacy</a><a href="#built">How it's built</a>
+  </nav>
+
+  <section id="about">
+    <h2>About Remy</h2>
+    <h3>What is Remy?</h3>
+    <p>A small robot whose voice box is broken. It can't speak on its own, so it answers you by splicing together snippets of real old recordings, with robot noises in between.</p>
+    <h3>Whose voices are those?</h3>
+    <p>All of them are public-domain recordings: President Franklin D. Roosevelt's 1939 fireside chat, NASA's Apollo 11 mission audio, and LibriVox audiobooks read by volunteers (Oz, Alice, Dickens, Little Women and more). Every recording Remy knows today:</p>
+    <ul id="voices"><li>Loading…</li></ul>
+    <h3>Why does Remy sound so strange?</h3>
+    <p>Every reply is cut from recordings made decades apart, by different people in different rooms. Remy prefers whole phrases, because a single word cut out of speech is hard to hear, so it often says things in a roundabout, old-fashioned way. That's part of its charm.</p>
+  </section>
+
+  <section id="talking">
+    <h2>How Remy talks</h2>
+    <h3>How is a reply made?</h3>
+    <ul>
+      <li>Claude decides what Remy wants to say.</li>
+      <li>It searches the recordings for those words, for whole phrases, and for phrases that mean the same thing ("I am scared" finds "I am afraid").</li>
+      <li>When a word isn't on any tape, it rewords the sentence until everything is.</li>
+      <li>The clips are cut at the exact edges of each word and joined with Remy's own synthesised robot sounds.</li>
+    </ul>
+    <p>While you wait, the page shows each step as it happens. Afterwards they fold into "How Remy made this" under the reply.</p>
+    <h3>What does "In plain English" mean?</h3>
+    <p>It's what the spliced clips say together, which isn't always exactly what Remy wanted to say. The little chips above it are the clips themselves; hover one to see which recording it came from.</p>
+    <h3>Why does Remy's face change?</h3>
+    <p>TypeSafe AI reads each reply and decides Remy's mood: curious, happy, shy, proud, confused, sleepy or excited, and how warm, technical and lively it is. The mood sets Remy's eyes and pose, and the kind of robot sounds between phrases: warm moments warble, technical ones glitch.</p>
+    <h3>What are the gears in Remy's head?</h3>
+    <p>One gear per recording Remy has spoken with, sized by how much it used each one. A gear spins while its voice is playing.</p>
+    <h3>Can I talk to Remy instead of typing?</h3>
+    <p>Yes: press the microphone, speak, and press it again. Your recording is turned into text on Remy's own server and then thrown away.</p>
+    <h3>Can I share a reply?</h3>
+    <p>Press Share under a reply to get a link anyone can open without an invite code. Your question is included only if you tick the box.</p>
+  </section>
+
+  <section id="learning">
+    <h2>How Remy learns</h2>
+    <h3>Does Remy learn new words?</h3>
+    <p>Yes. Words Remy wanted but couldn't find go on a wishlist. Remy then looks for a LibriVox audiobook chapter likely to contain them, downloads it, transcribes it, and finds the exact edges of every word, all on its own computer. "Recently learned" on the main page shows the latest.</p>
+    <h3>Will it learn forever?</h3>
+    <p>No. It keeps going until it can say 85% of the 1,000 most common English words, or until new chapters stop adding many new words. The <a href="/stats.html">library stats</a> page shows how close it is. Some modern words, like "video", will never turn up in recordings this old.</p>
+  </section>
+
+  <section id="radio">
+    <h2>The radio</h2>
+    <h3>What is Remy's radio?</h3>
+    <p>Every recording in the library is a station on the dial, playing as if it had been on air all along. Turn the knob, drag the dial, scroll, or use the arrow keys (Page Up and Page Down jump 1 MHz).</p>
+    <h3>What's on Remy FM?</h3>
+    <ul>
+      <li><b>107.9, the news:</b> three of today's headlines, read in old voices. Remy picks gentle stories (no deaths, disasters or politics), and the real headline is shown under each one.</li>
+      <li><b>106.3, The Volta &amp; Moth Hour:</b> Captain Volta, who speaks only in speeches, Apollo 11 and science writing, argues with Auntie Moth, who speaks only in storybooks.</li>
+      <li><b>104.9:</b> Remy's last reply to you.</li>
+    </ul>
+    <p>A fresh bulletin is made every 6 hours and a new show every 8, the first time someone tunes in after that. Everyone hears the same broadcast.</p>
+    <h3>Can I call in to the show?</h3>
+    <p>Yes, if you're signed in: type or speak to the hosts, and both answer you in their own voices. TypeSafe AI decides who picks up: Volta for the future, science and machines, Moth for home, food and stories. It also screens calls: if one is rude, harmful, tries to give the hosts orders or shares private details, the hosts politely change the subject.</p>
+    <h3>How do I tune with my hand?</h3>
+    <p>Press "Tune with your hand" and allow the camera. Pinch your thumb and index finger to grab the knob, then turn your hand: a quarter turn moves 4 MHz. Open your fingers to let go.</p>
+  </section>
+
+  <section id="access">
+    <h2>Invite codes and costs</h2>
+    <h3>Why do I need an invite code?</h3>
+    <p>Every reply calls Claude, which costs real money. An invite code gives you a daily share of Remy's budget. Shared replies, the radio and the stats page are open to everyone.</p>
+    <h3>Remy says its batteries are flat. What happened?</h3>
+    <p>Each invite code has a daily budget (50 cents of Claude by default), and Remy has $5 a day in total. When one runs out, Remy rests until tomorrow (UTC). There's also a limit of 10 questions an hour per person.</p>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <h3>What does Remy keep?</h3>
+    <ul>
+      <li><b>Your questions and Remy's replies</b>, so it can remember your conversation. They're deleted when you press "Forget me", or after 30 days without a visit.</li>
+      <li><b>Shared replies</b>, only when you press Share.</li>
+      <li><b>Words you asked for that Remy didn't know</b>, so your robot can show what you taught it.</li>
+      <li><b>Usage per invite code</b> (how much Claude each code used today), to keep within the budgets.</li>
+      <li><b>Your sign-in</b>: a cookie in your browser. Invite codes and sign-in tokens are stored only as hashes.</li>
+    </ul>
+    <h3>What doesn't Remy keep?</h3>
+    <ul>
+      <li><b>Voice recordings.</b> They're transcribed on Remy's server and discarded.</li>
+      <li><b>Calls to the radio show.</b> What you say to the hosts isn't saved; their answer is kept in memory briefly so you can play it.</li>
+      <li><b>The steps shown while Remy works.</b> They're kept in memory for 10 minutes and visible only to you.</li>
+      <li><b>Your camera.</b> Hand tracking runs entirely in your browser; the image never leaves your device.</li>
+    </ul>
+    <h3>Who else sees my words?</h3>
+    <ul>
+      <li><b>Anthropic (Claude)</b> receives your questions and calls, to decide what Remy and the hosts say.</li>
+      <li><b>TypeSafe AI</b> receives your question with Remy's reply, to choose Remy's mood, and your calls to the show, to screen them.</li>
+    </ul>
+    <h3>How do I make Remy forget me?</h3>
+    <p>Press "Forget me" under your conversation on the main page to delete it from the server right away. Sign out to remove the cookie from your browser.</p>
+  </section>
+
+  <section id="built">
+    <h2>How it's built</h2>
+    <h3>Where does Remy run?</h3>
+    <p>On a Fly.io Sprite: a small computer of its own that holds the recordings, its database and its memory, and sleeps when nobody's around. It was built for Fly.io's Hacksgiving hackathon.</p>
+    <h3>What's it made with?</h3>
+    <p>F# and .NET for the app, SQLite for everything Remy keeps, Whisper to transcribe, wav2vec2 to find the edges of words, ffmpeg to splice and synthesise sounds, and three.js for the 3D robots. Claude and TypeSafe AI are reached through Sprites connectors.</p>
+  </section>
+</main>
+<script>
+  // the recordings in Remy's library right now (it grows as Remy learns)
+  fetch('/api/sources').then(r => r.json()).then(list => {
+    const ul = document.getElementById('voices'); ul.replaceChildren();
+    for (const s of list) { const li = document.createElement('li'); li.textContent = `${s.title.replace(/ \(LibriVox\)$/, '')} — ${s.license}`; ul.append(li); }
+  }).catch(() => document.getElementById('voices').remove());
+</script>
+</body>
+</html>
