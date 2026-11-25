@@ -24,6 +24,17 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 | `src/Remy/Program.fs` | ASP.NET Core endpoints |
 | `src/Remy/wwwroot/index.html` | Web UI |
 
+### Your robot
+
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed. Every part maps to something real (`GET /api/robot`, `src/Remy/Robot.fs`):
+
+- **Gears in the glass dome:** one per recording your replies have drawn on, sized by how much speech came from it, each with a stable colour. While Remy speaks, the gear of the recording speaking spins and glows.
+- **Chest grille:** pulses with the live loudness of the audio.
+- **Pistons, antenna, eyes:** follow the gestures between phrases (transform fires the pistons, warble wobbles the antenna, glitch flickers the eyes, scan sweeps them, power-down dims them).
+- **Hex-nut badges:** words you wished for that Remy has since learned.
+
+The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated enamel, metal trim, dark glass visor, a glass dome), lit by a studio environment with bloom on the eyes and lights. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to the simple face.
+
 ### Remy learns new words
 
 When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). As soon as that happens, while the visitor's request is keeping the Sprite awake, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:

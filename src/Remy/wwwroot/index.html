@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Remy</title>
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; } }
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --stage:#e7dfd1; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --stage:#1d1a17; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
   main { max-width:760px; margin:0 auto; padding:24px 16px 180px; }
@@ -47,10 +47,21 @@
   #learning b { color:var(--fg); font-weight:600; }
   #learning .row { margin:2px 0; }
   .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:blink .8s infinite alternate; }
+  .stage { height:320px; border-radius:18px; overflow:hidden; background:var(--stage); margin-bottom:14px; position:relative; }
+  .stage:empty { display:none; }
+  .stage canvas { cursor:grab; }
+  .stage-hint { position:absolute; right:12px; bottom:10px; color:var(--muted); font-size:.75rem; pointer-events:none; }
+  @media (max-width:520px) { .stage { height:250px; } }
 </style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
 </head>
 <body>
 <main>
+  <div class="stage" id="stage"></div>
   <header>
     <div class="face" id="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div><div class="grill"></div></div>
     <div><h1>Remy</h1><p class="sub">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches. Ask me anything.</p></div>
@@ -101,6 +112,7 @@
         const play = el('button', 'ghost', '▶ Play'); play.style.marginTop = '10px';
         play.addEventListener('click', () => {
           const a = el('audio'); a.controls = true; a.src = t.audio; play.replaceWith(a);
+          a.addEventListener('play', () => window.remyRobot?.play(a, null, null));
           a.addEventListener('play', () => face.classList.add('talking'));
           for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
           a.play().catch(() => {});
@@ -130,6 +142,7 @@
     box.appendChild(meant);
     if (data.audio) {
       const a = el('audio'); a.controls = true; a.src = data.audio; box.appendChild(a);
+      a.addEventListener('play', () => window.remyRobot?.play(a, data.timeline, data.mood));
       a.addEventListener('play', () => face.classList.add('talking'));
       for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
       a.play().catch(() => {});
@@ -232,6 +245,7 @@
   async function refreshMe() {
     try { me = await (await fetch('/api/me')).json(); } catch { me = { signed_in: false }; }
     $('signin').hidden = me.signed_in; $('f').hidden = !me.signed_in;
+    window.remyRobot?.reload();
     const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
     if (me.signed_in) {
       who.append(`Signed in (${me.label}). Today's battery: ${Math.round((1 - me.budget_used) * 100)}% left. `);
@@ -255,6 +269,29 @@
     const f = $('sources'); f.append('Voices from: ');
     f.append(list.map(s => `${s.title} (${s.license})`).join(' · '));
   }).catch(() => {});
+</script>
+<script type="module">
+  // The 3D robot (robot.js). Without WebGL, the simple face stays.
+  import { createRobot, webglAvailable } from '/robot.js';
+  const stage = document.getElementById('stage');
+  let robot = null, loading = null;
+  async function load() {
+    if (!webglAvailable()) return;
+    if (loading) return loading;
+    loading = (async () => {
+      try {
+        const spec = await (await fetch('/api/robot')).json();
+        robot?.dispose(); robot = await createRobot(stage, spec);
+        const hint = document.createElement('div'); hint.className = 'stage-hint'; hint.textContent = 'drag to turn me';
+        stage.append(hint); setTimeout(() => hint.remove(), 6000);
+        document.getElementById('face').hidden = true;
+      } catch (e) { console.error('robot', e); stage.replaceChildren(); }
+      loading = null;
+    })();
+    return loading;
+  }
+  window.remyRobot = { play: (a, tl, mood) => robot?.play(a, tl, mood), reload: load };
+  load();
 </script>
 </body>
 </html>

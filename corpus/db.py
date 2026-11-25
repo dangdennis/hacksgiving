@@ -119,6 +119,12 @@ CREATE TABLE IF NOT EXISTS usage (             -- every Claude call, for budgets
   cost_usd           REAL NOT NULL         -- estimate at list prices
 );
 CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
+CREATE TABLE IF NOT EXISTS wish_askers (      -- who wished for which words (their robot shows what they taught Remy)
+  word       TEXT NOT NULL,
+  account_id INTEGER NOT NULL,
+  at         TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (word, account_id)
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

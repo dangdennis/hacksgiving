@@ -19,6 +19,7 @@
     <Compile Include="Stats.fs" />
     <Compile Include="Share.fs" />
     <Compile Include="Memory.fs" />
+    <Compile Include="Robot.fs" />
     <Compile Include="RateLimits.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

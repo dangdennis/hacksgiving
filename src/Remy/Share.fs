@@ -56,8 +56,8 @@ let page (s: Shared) =
 <meta property="og:description" content="{{h s.Caption}}">
 <meta property="og:type" content="website">
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --on-accent2:#fff; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --on-accent2:#0f2a2a; } }
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --on-accent2:#fff; --stage:#e7dfd1; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --on-accent2:#0f2a2a; --stage:#1d1a17; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
   main { max-width:640px; margin:0 auto; padding:32px 16px 48px; display:flex; flex-direction:column; gap:14px; }
@@ -69,19 +69,38 @@ let page (s: Shared) =
   audio { width:100%; margin-top:10px; }
   .src { color:var(--muted); font-size:.85rem; }
   a.cta { align-self:flex-start; background:var(--accent2); color:var(--on-accent2); text-decoration:none; padding:10px 16px; border-radius:10px; }
+  .stage { height:300px; border-radius:18px; overflow:hidden; background:var(--stage); }
+  .stage:empty { display:none; }
+  @media (max-width:520px) { .stage { height:240px; } }
 </style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
 </head>
 <body>
 <main>
+  <div class="stage" id="stage"></div>
   <div><h1>📻 Remy</h1><p class="sub">A little robot with a broken voice box. It talks in snippets of old public-domain recordings.</p></div>
   {{question}}
   <div class="a">
     <div class="clips">{{chips}}</div>
     <div class="meant">In plain English: <b>{{h s.Caption}}</b></div>
-    <audio controls src="/api/share/{{s.Id}}/audio"></audio>
+    <audio id="player" controls src="/api/share/{{s.Id}}/audio"></audio>
   </div>
   <p class="src">Voices from: {{sources}}</p>
   <a class="cta" href="/">Ask Remy yourself →</a>
 </main>
+<script type="module">
+  // The sharer's robot, playing along with the shared reply (see /robot.js).
+  import { createRobot, webglAvailable } from '/robot.js';
+  if (webglAvailable()) {
+    const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
+    const robot = await createRobot(document.getElementById('stage'), d.robot);
+    const a = document.getElementById('player');
+    a.addEventListener('play', () => robot.play(a, d.timeline, d.mood));
+  }
+</script>
 </body>
 </html>"""

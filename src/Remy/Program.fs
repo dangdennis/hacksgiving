@@ -119,6 +119,20 @@ let main args =
             Results.Ok {| signed_in = true; label = acct.Label |}
         | None -> Results.Json({| error = "That invite code didn't work." |}, statusCode = 401))).RequireRateLimiting("signin") |> ignore
     app.MapPost("/api/signout", Func<HttpContext, IResult>(fun ctx -> Auth.signOut ctx; Results.Ok {| signed_in = false |})) |> ignore
+    // The robot to draw (wwwroot/robot.js): your own when signed in, Remy's default otherwise.
+    app.MapGet("/api/robot", Func<HttpContext, obj>(fun ctx ->
+        match Auth.account ctx with
+        | Some a -> box (Robot.forAccount (currentLib ()) a)
+        | None -> box (Robot.forShare (currentLib ()) "remy" []))) |> ignore
+    app.MapGet("/api/robot/share/{id}", Func<string, IResult>(fun id ->
+        match Share.get id with
+        | Some sh ->
+            let tl =
+                try Text.Json.JsonSerializer.Deserialize<Render.Segment' list>(sh.Timeline, Text.Json.JsonSerializerOptions(PropertyNameCaseInsensitive = true))
+                with _ -> []
+            Results.Ok {| robot = Robot.forShare (currentLib ()) id tl; timeline = tl |}
+        | None -> Results.NotFound())) |> ignore
+
     app.MapGet("/api/me", Func<HttpContext, obj>(fun ctx ->
         match Auth.account ctx with
         | Some a ->
@@ -149,7 +163,8 @@ let main args =
                 try
                     let lib = currentLib ()
                     let clock = Diagnostics.Stopwatch.StartNew()
-                    let! reply = Agent.respond client lib learner.Wish (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
+                    let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws)
+                    let! reply = Agent.respond client lib wish (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
