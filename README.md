@@ -104,7 +104,7 @@ Remy FM's own programmes are made on the Sprite (`Radio.fs`) and played to every
 
 - **News, 107.9.** Today's headlines come from public RSS feeds (`News.fs`; NPR and BBC News by default, or `REMY_NEWS_FEEDS`, comma-separated). Claude picks three stories (hopeful, curious or science ones; never deaths, violence, disasters, crime or illness, and nothing partisan) and writes a short bulletin in plain, old-fashioned words. Remy then says each line with the usual tools, so a modern story comes out in 1930s radio, Apollo 11 and audiobook voices. The caption shows what was said and the real headline behind it. News words don't go on the learner's wishlist.
 - **The Volta & Moth Hour, 106.3.** Two house robots argue a light topic in six lines. **Captain Volta** speaks only with the speeches, mission audio and science writing (`Library.Only`); **Auntie Moth** only with the storybooks, so each has a real voice of its own. Each voice also gets its own colour (Volta a touch higher and metallic, Moth lower in a bigger room), and each has a 3D robot built from its own recordings, which moves only to its own lines.
-- **Call in.** A signed-in listener types or speaks to the hosts (`POST /api/show/call`), and both answer live, in character. The show ducks while the answer plays. A call costs about the same as a reply and comes out of the caller's budget and question limits.
+- **Call in.** A signed-in listener types or speaks to the hosts (`POST /api/show/call`), and both answer live, in character. The show ducks while the answer plays. A call takes about 15 seconds, costs about $0.08, and comes out of the caller's budget and question limits.
 - **Your last reply, 104.9.**
 
 A broadcast is made when someone tunes in and the last one is stale (news after 6 hours, the show after 8), never more than once per 30 minutes per programme, and only within the radio's own daily budget (below). Each takes a few minutes: the lines are spliced in parallel, rendered, coloured and joined (`Render.join`), and the last ten of each kind are kept in the `broadcasts` table. Meanwhile the station plays Remy's greeting. `GET /api/broadcast/news` and `/show` describe the current one (lines, timeline, audio URL); `GET /api/radio/hosts` describes the hosts. With `REMY_DEV=1`, `GET /api/dev/news` shows the headlines and `GET /api/dev/voices?text=...` says the same words in Remy's, Volta's and Moth's voices.
@@ -162,7 +162,7 @@ Every Claude call, for replies, the learner and the radio, is recorded in the `u
 | `REMY_DAILY_USD` | 5.00 | The whole app, per day |
 | `REMY_USER_DAILY_USD` | 0.50 | Each account, per day (override per account with `invites.py budget`) |
 | `REMY_LEARNER_DAILY_USD` | 1.50 | The learner's share of the daily budget |
-| `REMY_RADIO_DAILY_USD` | 1.00 | Remy FM's news and show episodes (about $0.15-0.25 each); call-ins count against the caller |
+| `REMY_RADIO_DAILY_USD` | 1.00 | Remy FM's news and show episodes (about $0.25 each, so about four a day; when it runs out, the last ones keep playing). Call-ins (about $0.08) count against the caller |
 
 The reply loop caches the growing conversation (cached input costs about 5% of normal), which cuts the cost of each step. The stats page shows today's spend against the budget, as totals only; `invites.py list` shows each account's spend. **Also set a monthly spend limit on the API key's workspace in the Claude Console**: it's the hard backstop if everything else failed.
 
