@@ -27,6 +27,7 @@ fi
   uv pip install -q --python "$R/venv/bin/python" --index-url https://download.pytorch.org/whl/cpu torch
   uv pip install -q --python "$R/venv/bin/python" transformers
 }
+"$R/venv/bin/python" -c 'import wordfreq' 2>/dev/null || uv pip install -q --python "$R/venv/bin/python" wordfreq
 
 echo "==> Clip library"
 mkdir -p "$R/data"
@@ -35,6 +36,7 @@ ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/dat
 "$R/venv/bin/python" "$SRC/corpus/fetch.py"
 "$R/venv/bin/python" "$SRC/corpus/transcribe.py"
 "$R/venv/bin/python" "$SRC/corpus/align.py"
+"$R/venv/bin/python" "$SRC/corpus/common_words.py"
 
 echo "==> F# build"
 dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo

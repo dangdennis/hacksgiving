@@ -52,6 +52,22 @@ CREATE TABLE IF NOT EXISTS ingests (
   new_word_count INTEGER NOT NULL,
   at             TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS common_words (    -- most frequent English words, for coverage stats
+  rank INTEGER PRIMARY KEY,               -- 1 = most common
+  word TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS replies (          -- how hard Claude worked per reply (no question text stored)
+  id            INTEGER PRIMARY KEY,
+  at            TEXT NOT NULL DEFAULT (datetime('now')),
+  outcome       TEXT NOT NULL,            -- spoke | refusal | error | step_limit
+  steps         INTEGER NOT NULL,         -- Claude calls in the reply's tool loop
+  cover_calls   INTEGER NOT NULL,         -- cover_text calls (each one a rewording attempt)
+  missing_first INTEGER,                  -- missing words on the first cover_text call
+  missing_total INTEGER NOT NULL,         -- distinct missing words across all attempts
+  clips         INTEGER NOT NULL,
+  single_clips  INTEGER NOT NULL,         -- clips of one word
+  seconds       REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

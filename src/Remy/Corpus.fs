@@ -58,6 +58,8 @@ type Library(sources: Source[]) =
     let byId = sources |> Array.map (fun s -> s.Id, s) |> dict
 
     member _.Sources = sources
+    /// Whether any recording contains this (normalised) word.
+    member _.Knows(token: string) = index.ContainsKey token
     member _.WordCount = sources |> Array.sumBy _.Words.Length
     member _.VocabularySize = index.Count
 

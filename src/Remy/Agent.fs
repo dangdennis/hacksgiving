@@ -89,7 +89,12 @@ let runTool (lib: Library) (wish: string list -> unit) (name: string) (input: IR
         | _ -> $"Unknown tool {name}", true
     with e -> $"Error: {e.Message}", true
 
-type Reply = { Intended: string; Clips: Clip list; Note: string option }
+/// How hard Claude worked for a reply (for the stats panel).
+type ReplyEffort = { Steps: int; CoverCalls: int; MissingFirst: int option; MissingTotal: int }
+
+type Reply = { Intended: string; Clips: Clip list; Note: string option; Effort: ReplyEffort }
+
+let private noEffort = { Steps = 0; CoverCalls = 0; MissingFirst = None; MissingTotal = 0 }
 
 /// Echo the assistant turn back unchanged (thinking signatures included).
 let toParams (msg: BetaMessage) : List<BetaContentBlockParam> =
@@ -124,10 +129,20 @@ let private parseReply (lib: Library) (json: string) =
     let dropped = ids.Length - clips.Length
     { Intended = r.GetProperty("intended").GetString()
       Clips = clips
-      Note = if dropped > 0 then Some $"{dropped} invalid clip id(s) dropped" else None }
+      Note = if dropped > 0 then Some $"{dropped} invalid clip id(s) dropped" else None
+      Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
 let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+    // count rewording attempts and missing words, then pass them on to the wishlist
+    let coverCalls = ref 0
+    let missingFirst = ref None
+    let missing = HashSet<string>()
+    let wish (ws: string list) =
+        coverCalls.Value <- coverCalls.Value + 1
+        if missingFirst.Value.IsNone then missingFirst.Value <- Some ws.Length
+        for w in ws do missing.Add w |> ignore
+        wish ws
     task {
         let messages = List<BetaMessageParam>(history)
         messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
@@ -159,7 +174,7 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
                     | _ -> ()
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))
             | "refusal" ->
-                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Note = Some "refusal" }
+                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Note = Some "refusal"; Effort = noEffort }
             | "end_turn" ->
                 let reply = parseReply lib (finalText resp)
                 // Keep only plain text in long-term history.
@@ -169,6 +184,7 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
                 while history.Count > 20 do history.RemoveRange(0, 2)
                 result <- Some reply
             | other ->
-                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Note = Some $"stop_reason {other}" }
-        return result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Note = Some "step limit" }
+                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Note = Some $"stop_reason {other}"; Effort = noEffort }
+        let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Note = Some "step limit"; Effort = noEffort }
+        return { reply with Effort = { Steps = step; CoverCalls = coverCalls.Value; MissingFirst = missingFirst.Value; MissingTotal = missing.Count } }
     }
