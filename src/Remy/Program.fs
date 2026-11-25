@@ -78,8 +78,8 @@ let main args =
         learner.Run(app.Lifetime.ApplicationStopping) |> ignore
 
     if env "REMY_DEV" "" = "1" then
-        app.MapGet("/api/dev/sounds", Func<Threading.Tasks.Task<IResult>>(fun () ->
-            task { let! mp3 = Render.palette () in return Results.File(mp3, "audio/mpeg") })) |> ignore
+        app.MapGet("/api/dev/sounds", Func<int, Threading.Tasks.Task<IResult>>(fun variant ->
+            task { let! mp3 = Render.palette variant in return Results.File(mp3, "audio/mpeg") })) |> ignore
 
     app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = currentLib().Sources.Length; words = currentLib().WordCount |})) |> ignore
     app.MapGet("/api/stats", Func<obj>(fun () -> box (Stats.compute (currentLib ()) (box (learner.ProactiveState()))))) |> ignore
