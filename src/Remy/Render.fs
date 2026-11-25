@@ -44,7 +44,7 @@ let singleWordTempo = 0.8
 // same while different replies differ. Gestures sit well below the speech.
 
 type private Gesture =
-    | Static | Transform | Warble | Glitch | Hydraulic | Scan   // between phrases
+    | Static | Pause | Transform | Warble | Glitch | Hydraulic | Scan   // between phrases
     | BootUp | Tune | PowerDown | WindDown                      // openings / closings
 
 type private Segment =
@@ -60,7 +60,8 @@ let private fnv (s: string) =
     for ch in s do h <- (h ^^^ uint32 ch) * 16777619u
     int (h &&& 0x7fffffffu)
 
-let private gapWeights = [ Static, 3; Transform, 2; Warble, 2; Glitch, 2; Hydraulic, 1; Scan, 1 ]
+/// About 60% of gaps get a robot gesture; the rest are static or a short pause.
+let private gapWeights = [ Static, 4; Pause, 1; Transform, 2; Warble, 2; Glitch, 2; Hydraulic, 1; Scan, 1 ]
 
 let private pickGap (rng: Random) (previous: Gesture option) =
     let options = gapWeights |> List.filter (fun (g, _) -> Some g <> previous)
@@ -147,6 +148,9 @@ let private gesture (g: Gesture) (seed: int) : Layer list * string =
           if r.NextDouble() < 0.35 then  // a faint organic tail now and then
               let v, _ = voice r (between r 300.0 480.0) 0.07
               yield L v "bandpass=f=1100:t=h:w=900" (d * 0.6) ], ""
+    | Pause ->
+        // just a breath of silence between phrases
+        [ L (synth "0" (between r 0.06 0.11)) "" 0.0 ], ""
     | Transform ->
         let s, d = servo r 0 0.12
         let c, _ = clicks r 0.2
@@ -267,7 +271,7 @@ let render (rawDir: string) (clips: Clip list) : Task<byte[]> =
 /// Every gesture once, with pauses between: for auditioning the palette
 /// (served at /api/dev/sounds with REMY_DEV=1). `variant` picks different seeds.
 let palette (variant: int) : Task<byte[]> =
-    let gestures = [ Static; Transform; Warble; Glitch; Hydraulic; Scan; BootUp; Tune; PowerDown; WindDown ]
+    let gestures = [ Static; Pause; Transform; Warble; Glitch; Hydraulic; Scan; BootUp; Tune; PowerDown; WindDown ]
     let args = ResizeArray<string>([ "-nostdin"; "-v"; "error" ])
     let chains = ResizeArray<string>()
     let next = ref 0
