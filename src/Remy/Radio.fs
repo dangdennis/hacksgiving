@@ -249,10 +249,13 @@ type Station(client: AnthropicClient, currentLib: unit -> Library, rawDir: strin
     /// (Every word of the brush-off lines is on that host's own tapes.)
     let fromTapes (lib: Library) (h: Host) (text: string) : Task<Spoken option> =
         task {
-            let clips = (voiceOf lib h).Cover text |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
+            let cover = (voiceOf lib h).Cover text
+            let clips = cover |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
             if clips.IsEmpty then return None else
             let! mp3, timeline = Render.render rawDir clips (Some h.Bias)
-            return Some { Host = h; Caption = clips |> List.map _.Text |> String.concat " "; About = ""; Mood = Mood.neutral
+            // every word found: caption the line as written, not with the recordings' punctuation
+            let caption = if clips.Length = cover.Length then text else clips |> List.map _.Text |> String.concat " "
+            return Some { Host = h; Caption = caption; About = ""; Mood = Mood.neutral
                           Part = { Mp3 = mp3; Timeline = timeline; Colour = h.Colour } }
         }
 
