@@ -44,7 +44,13 @@ let tokenize (s: string) =
     |> Array.map (fun t -> t.Trim '\'')
     |> Array.filter (fun t -> t <> "")
 
-type Library(sources: Source[]) =
+/// Meaning vectors for natural phrases (corpus/embed.py): row i of Vecs (Dim floats,
+/// unit length) is the phrase Sources[Src[i]].Words[First[i]..Last[i]].
+type Phrases = { Dim: int; Vecs: float32[]; Src: int[]; First: int[]; Last: int[] }
+
+let noPhrases = { Dim = 384; Vecs = [||]; Src = [||]; First = [||]; Last = [||] }
+
+type Library(sources: Source[], phrases: Phrases) =
     // token -> every (source index, word index) where it occurs
     let index = Dictionary<string, ResizeArray<struct (int * int)>>()
     do
@@ -58,6 +64,32 @@ type Library(sources: Source[]) =
     let byId = sources |> Array.map (fun s -> s.Id, s) |> dict
 
     member _.Sources = sources
+    member _.PhraseCount = phrases.Src.Length
+
+    /// The recorded phrases closest in meaning to a query vector (cosine similarity;
+    /// all vectors are unit length, so a dot product). Brute force: a few ms for
+    /// tens of thousands of phrases.
+    member _.Meaning(query: float32[], k: int) : (Clip * float32) list =
+        let d, n = phrases.Dim, phrases.Src.Length
+        if query.Length <> d || n = 0 then [] else
+        let scores = Array.zeroCreate<float32> n
+        let q = Numerics.Vector<float32>.Count
+        for i in 0 .. n - 1 do
+            let off = i * d
+            let mutable acc = Numerics.Vector<float32>.Zero
+            let mutable j = 0
+            while j + q <= d do
+                acc <- acc + Numerics.Vector<float32>(phrases.Vecs, off + j) * Numerics.Vector<float32>(query, j)
+                j <- j + q
+            let mutable sum = Numerics.Vector.Dot(acc, Numerics.Vector<float32>.One)
+            while j < d do
+                sum <- sum + phrases.Vecs[off + j] * query[j]
+                j <- j + 1
+            scores[i] <- sum
+        [ for i in Array.init n id |> Array.sortByDescending (fun i -> scores[i]) |> Array.truncate (k * 3) do
+            yield { Source = sources[phrases.Src[i]]; First = phrases.First[i]; Last = phrases.Last[i] }, scores[i] ]
+        |> List.distinctBy (fun (c, _) -> c.Text.ToLowerInvariant().Trim('.', ',', '!', '?', ';', ':'))
+        |> List.truncate k
     /// Whether any recording contains this (normalised) word.
     member _.Knows(token: string) = index.ContainsKey token
     member _.WordCount = sources |> Array.sumBy _.Words.Length
@@ -174,4 +206,19 @@ let load (rawDir: string) =
                 |> Array.ofList
             if words.Length > 0 && File.Exists(Path.Combine(rawDir, id + ".mp3")) then
                 yield { Id = id; Title = title; License = license; Words = words; Energy = energy con rawDir id } |]
-    Library sources
+    // meaning vectors for phrases (missing until corpus/embed.py has run)
+    let index = sources |> Array.mapi (fun i s -> s.Id, i) |> dict
+    let rows =
+        try
+            Db.query con "SELECT source_id, first, last, vec FROM phrases ORDER BY id" [] (fun r ->
+                r.GetString 0, r.GetInt32 1, r.GetInt32 2, r.GetFieldValue<byte[]> 3)
+        with _ -> []
+    let rows = rows |> List.filter (fun (s, a, b, v) -> index.ContainsKey s && v.Length = 384 * 4 && b < sources[index[s]].Words.Length && a <= b) |> Array.ofList
+    let vecs = Array.zeroCreate<float32> (rows.Length * 384)
+    rows |> Array.iteri (fun i (_, _, _, v) -> Buffer.BlockCopy(v, 0, vecs, i * 384 * 4, v.Length))
+    let phrases =
+        { Dim = 384; Vecs = vecs
+          Src = rows |> Array.map (fun (s, _, _, _) -> index[s])
+          First = rows |> Array.map (fun (_, a, _, _) -> a)
+          Last = rows |> Array.map (fun (_, _, b, _) -> b) }
+    Library(sources, phrases)

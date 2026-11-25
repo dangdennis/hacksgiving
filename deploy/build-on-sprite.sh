@@ -36,6 +36,7 @@ ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/dat
 "$R/venv/bin/python" "$SRC/corpus/fetch.py"
 "$R/venv/bin/python" "$SRC/corpus/transcribe.py"
 "$R/venv/bin/python" "$SRC/corpus/align.py"
+"$R/venv/bin/python" "$SRC/corpus/embed.py"
 "$R/venv/bin/python" "$SRC/corpus/common_words.py"
 
 # hand-tracking model for the radio dial (served by Remy; tracking runs in the visitor's browser)

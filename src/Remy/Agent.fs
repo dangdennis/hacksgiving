@@ -21,7 +21,9 @@ For each message:
 1. Decide what you want to say: a short, genuinely helpful answer, one or two sentences, in your warm, eager character.
 2. Call cover_text with that sentence to see which phrases exist in the library and which words are missing.
 3. Rework the sentence around missing words: synonyms, simpler words, or a different phrasing that conveys the gist.
-   Call cover_text again as needed. Use find_phrase to pick between recordings of the same words (different voices).
+   Use find_meaning to find whole recorded phrases that mean what you want ("I am scared" -> "I am afraid"):
+   natural recorded phrases sound far better than words chopped apart. Call cover_text again as needed, and use
+   find_phrase to pick between recordings of the same words (different voices).
 4. Use phrases of two or more words. Single-word clips are hard to hear when cut out of speech, so reword until
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
@@ -42,6 +44,11 @@ let inputSchema (props: obj) (required: string[]) =
 
 let tools : BetaToolUnion list =
     [ BetaTool(
+        Name = "find_meaning",
+        Description = "Find recorded phrases that MEAN roughly what you want to say, even in different words (meaning search over every natural phrase in the library). Use it when cover_text leaves words missing or chops a sentence into single words: e.g. 'I am scared' finds 'I am afraid'. Returns up to 8 phrases with clip ids, similarity (0-1) and surrounding context; check the context so a fragment still makes sense.",
+        Strict = true,
+        InputSchema = inputSchema {| meaning = {| ``type`` = "string"; description = "What you want to express, in plain words." |} |} [| "meaning" |])
+      BetaTool(
         Name = "cover_text",
         Description = "Split a sentence into phrases that exist in the clip library, using as few single-word clips as possible. Returns each phrase with a clip id (single-word clips are flagged), and lists words that exist nowhere in the library.",
         Strict = true,
@@ -91,6 +98,23 @@ let runTool (lib: Library) (wish: string list -> unit) (name: string) (input: IR
     with e -> $"Error: {e.Message}", true
 
 /// How hard Claude worked for a reply (for the stats panel).
+/// find_meaning: embed the query (speech service, /embed) and search phrase vectors.
+let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] option>) (input: IReadOnlyDictionary<string, JsonElement>) : Task<string * bool> =
+    task {
+        let meaning = match input.TryGetValue "meaning" with | true, v -> v.GetString() | _ -> ""
+        if String.IsNullOrWhiteSpace meaning then return "Say what you want to express.", true
+        elif lib.PhraseCount = 0 then return "Meaning search isn't available right now; use cover_text and find_phrase.", false
+        else
+        match! embedQuery meaning with
+        | None -> return "Meaning search isn't available right now; use cover_text and find_phrase.", false
+        | Some q ->
+            let hits =
+                lib.Meaning(q, 8)
+                |> List.map (fun (c, score) ->
+                    {| clip = c.Id; text = c.Text; similarity = Math.Round(float score, 2); context = lib.Context c; source = c.Source.Title |})
+            return JsonSerializer.Serialize hits, false
+    }
+
 type ReplyEffort = { Steps: int; CoverCalls: int; MissingFirst: int option; MissingTotal: int }
 
 type Reply = { Intended: string; Clips: Clip list; Note: string option; Effort: ReplyEffort }
@@ -134,7 +158,7 @@ let private parseReply (lib: Library) (json: string) =
       Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
-let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     // count rewording attempts and missing words, then pass them on to the wishlist
     let coverCalls = ref 0
     let missingFirst = ref None
@@ -173,7 +197,9 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
                 for b in resp.Content do
                     match b.TryPickToolUse() with
                     | true, tu ->
-                        let content, isErr = runTool lib wish tu.Name tu.Input
+                        let! content, isErr =
+                            if tu.Name = "find_meaning" then findMeaning lib embedQuery tu.Input
+                            else Task.FromResult(runTool lib wish tu.Name tu.Input)
                         results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = tu.ID, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
                     | _ -> ()
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))

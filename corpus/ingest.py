@@ -129,6 +129,8 @@ def cmd_add(item, file, targets):
         before = known_vocabulary(con, excluding=source_id)
     model, processor = align.load_model()
     align.align_source(con, source_id, model, processor)
+    import embed
+    embed.embed_source(con, source_id)
 
     heard = {t for w in db.load_words(con, source_id) for t in tokenize(w["w"])}
     targets = [t for t in tokenize(" ".join(targets)) if t]

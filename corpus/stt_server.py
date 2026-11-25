@@ -3,6 +3,8 @@ Whisper model loaded. Listens on 127.0.0.1 only; the F# app forwards to it.
 
   POST /transcribe   body: recorded audio (any format ffmpeg reads, e.g. webm/opus)
                      -> {"text": "..."}
+  POST /embed        body: {"texts": ["..."]} -> {"vectors": [[384 floats], ...]}
+                     (meaning search: the same model as corpus/embed.py, kept loaded)
 
 Recordings are decoded in memory and never written to disk.
 Requires: pip install faster-whisper numpy
@@ -20,6 +22,8 @@ MAX_SECONDS = 30
 model = WhisperModel(os.environ.get("WHISPER_STT_MODEL", "base.en"), device="cpu", compute_type="int8",
                      cpu_threads=int(os.environ.get("WHISPER_THREADS", "4")))
 lock = threading.Lock()          # one transcription at a time keeps latency predictable
+embed_lock = threading.Lock()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def decode(data: bytes):
@@ -44,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True}) if self.path == "/healthz" else self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        if self.path == "/embed":
+            return self._embed()
         if self.path != "/transcribe":
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length") or 0)
@@ -62,6 +68,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # keep serving
             print("transcribe failed:", e, file=sys.stderr, flush=True)
             self._send(500, {"error": "transcription failed"})
+
+    def _embed(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= 100_000:
+            return self._send(413, {"error": "too large or empty"})
+        try:
+            texts = [str(t)[:500] for t in json.loads(self.rfile.read(n))["texts"]][:16]
+            import embed
+            with embed_lock:
+                vecs = embed.embed_texts(texts)
+            self._send(200, {"vectors": [[round(float(x), 6) for x in v] for v in vecs]})
+        except Exception as e:
+            print("embed failed:", e, file=sys.stderr, flush=True)
+            self._send(500, {"error": "embedding failed"})
 
     def log_message(self, *args):  # don't log requests
         pass

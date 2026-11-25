@@ -35,7 +35,7 @@ let main args =
     let reload () =
         let fresh = Corpus.load rawDir
         Volatile.Write(&library, fresh)
-        printfn $"Reloaded library: {fresh.Sources.Length} recordings, {fresh.VocabularySize} distinct words."
+        printfn $"Reloaded library: {fresh.Sources.Length} recordings, {fresh.VocabularySize} distinct words, {fresh.PhraseCount} phrases."
     printfn $"Loaded {currentLib().Sources.Length} recordings, {currentLib().WordCount} words, {currentLib().VocabularySize} distinct."
 
     // On a Sprite, REMY_ANTHROPIC_BASE_URL points at the Sprites connector gateway,
@@ -44,6 +44,24 @@ let main args =
         match Environment.GetEnvironmentVariable "REMY_ANTHROPIC_BASE_URL" with
         | null | "" -> new AnthropicClient()
         | url -> new AnthropicClient(BaseUrl = url, ApiKey = "via-sprites-connector")
+
+    // Meaning search: Claude's queries are embedded by the speech service (corpus/stt_server.py /embed).
+    let embedHttp = new Net.Http.HttpClient(Timeout = TimeSpan.FromSeconds 10.0)
+    let embedQuery (text: string) : Threading.Tasks.Task<float32[] option> =
+        task {
+            try
+                let body = Text.Json.JsonSerializer.Serialize {| texts = [| text |] |}
+                use content = new Net.Http.StringContent(body, Text.Encoding.UTF8, "application/json")
+                use! r = embedHttp.PostAsync(env "REMY_STT_URL" "http://127.0.0.1:8081" + "/embed", content)
+                if not r.IsSuccessStatusCode then return None else
+                let! json = r.Content.ReadAsStringAsync()
+                use doc = Text.Json.JsonDocument.Parse json
+                let v = doc.RootElement.GetProperty("vectors")[0]
+                return Some [| for x in v.EnumerateArray() -> float32 (x.GetDouble()) |]
+            with e ->
+                eprintfn $"embed: {e.Message}"
+                return None
+        }
 
     let sessions = ConcurrentDictionary<string, Collections.Generic.List<BetaMessageParam> * SemaphoreSlim>()
     let recent = ConcurrentDictionary<string, Recent>()
@@ -100,6 +118,17 @@ let main args =
         learner.Run(app.Lifetime.ApplicationStopping) |> ignore
 
     if env "REMY_DEV" "" = "1" then
+        app.MapGet("/api/dev/meaning", Func<string, Threading.Tasks.Task<IResult>>(fun q ->
+            task {
+                match! embedQuery q with
+                | None -> return Results.Problem "embedding unavailable"
+                | Some v ->
+                    let clock = Diagnostics.Stopwatch.StartNew()
+                    let hits = currentLib().Meaning(v, 5)
+                    let ms = clock.Elapsed.TotalMilliseconds
+                    return Results.Ok {| ms = Math.Round(ms, 2); phrases = currentLib().PhraseCount
+                                         hits = hits |> List.map (fun (c, sc) -> {| text = c.Text; score = Math.Round(float sc, 2); clip = c.Id |}) |}
+            })) |> ignore
         app.MapGet("/api/dev/sounds", Func<int, Threading.Tasks.Task<IResult>>(fun variant ->
             task { let! mp3 = Render.palette variant in return Results.File(mp3, "audio/mpeg") })) |> ignore
 
@@ -165,7 +194,7 @@ let main args =
                     let lib = currentLib ()
                     let clock = Diagnostics.Stopwatch.StartNew()
                     let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws)
-                    let! reply = Agent.respond client lib wish (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
+                    let! reply = Agent.respond client lib wish embedQuery (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []

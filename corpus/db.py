@@ -125,6 +125,15 @@ CREATE TABLE IF NOT EXISTS wish_askers (      -- who wished for which words (the
   at         TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (word, account_id)
 );
+CREATE TABLE IF NOT EXISTS phrases (          -- natural phrases with meaning vectors (corpus/embed.py)
+  id        INTEGER PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  first     INTEGER NOT NULL,              -- word range in the recording
+  last      INTEGER NOT NULL,
+  text      TEXT NOT NULL,
+  vec       BLOB NOT NULL                  -- float32 x 384, unit length
+);
+CREATE INDEX IF NOT EXISTS phrases_source ON phrases(source_id);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -142,6 +151,8 @@ def connect(path=DB_PATH):
     con.execute("PRAGMA busy_timeout=30000")
     con.executescript(SCHEMA)
     # columns added after the first release
+    if "embedded_by" not in {r[1] for r in con.execute("PRAGMA table_info(sources)")}:
+        con.execute("ALTER TABLE sources ADD COLUMN embedded_by TEXT")   # phrase-embedding model
     if "kind" not in {r[1] for r in con.execute("PRAGMA table_info(ingests)")}:
         con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
     if "timeline" not in {r[1] for r in con.execute("PRAGMA table_info(shares)")}:

@@ -41,6 +41,10 @@ The splicer returns a timeline with every reply (what plays when, to within ~0.0
 
 After Claude picks the clips, Remy asks TypeSafe AI's System One model, Jev, through the Sprites TypeSafe connector, ten yes/no questions about the exchange: does the answer sound curious, happy, shy, proud, confused, sleepy or excited; is it energetic; is it a warm, human moment; is it technical. Jev answers each with a confidence from 0 to 1 (`src/Remy/Mood.fs`). The strongest mood sets the robot's eyes and pose, energy sets how fast its gears spin, and warm or technical leans the gestures between phrases towards organic warbles or digital glitches. The mood is saved with the reply, so replays and shared replies look and sound the same. If Jev can't be reached within 8 seconds, Remy carries on with a neutral mood.
 
+### Meaning search
+
+Besides exact words, Claude can search recorded phrases by meaning with `find_meaning`: "I am scared" finds "I am afraid", "thank you so much" finds "Thank you very much!". `corpus/embed.py` cuts every recording into natural phrases (2-8 words, at punctuation and pauses, plus halves of longer ones) and embeds them with a small sentence model (`all-MiniLM-L6-v2`, 384 numbers each) into the `phrases` table. Remy loads the vectors with the library and compares a query against every phrase in memory (about 15 ms for 5,000 phrases). The speech service embeds Claude's queries (`POST /embed`, same model, kept loaded). Learned chapters are embedded as they're added. No external vector database: at this size, brute force is exact and fast.
+
 ### Remy learns new words
 
 When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). As soon as that happens, while the visitor's request is keeping the Sprite awake, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
