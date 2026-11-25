@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS shares (           -- replies a visitor chose to shar
   audio      BLOB NOT NULL,              -- the MP3
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS conversations (    -- Remy's memory of each visitor (deleted on "Forget me" or after 30 idle days)
+  session_id TEXT NOT NULL,
+  turn       INTEGER NOT NULL,
+  question   TEXT NOT NULL,
+  caption    TEXT NOT NULL,
+  clips      TEXT NOT NULL,                -- JSON list of clip ids, e.g. ["oz02:811-812"]
+  at         TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (session_id, turn)
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

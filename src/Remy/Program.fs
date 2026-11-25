@@ -72,6 +72,8 @@ let main args =
             printfn "Proxy headers: %s; peer: %O" (String.Join(", ", names)) ctx.Connection.RemoteIpAddress
         next.Invoke ctx)) |> ignore
 
+    Memory.purge ()
+
     if env "REMY_LEARN" "on" <> "off" then
         learner.Run(app.Lifetime.ApplicationStopping) |> ignore
 
@@ -88,8 +90,10 @@ let main args =
             elif body.message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}
             else
-            let sid = if String.IsNullOrWhiteSpace body.session_id then Guid.NewGuid().ToString("N") else body.session_id
-            let history, gate = sessions.GetOrAdd(sid, fun _ -> Collections.Generic.List(), new SemaphoreSlim(1))
+            let sid = if Memory.validSession body.session_id then body.session_id else Guid.NewGuid().ToString("N")
+            if sessions.Count > 2000 then sessions.Clear() // memory is in remy.db; this is only a cache
+            // a returning visitor's history comes back from remy.db
+            let history, gate = sessions.GetOrAdd(sid, fun _ -> Memory.toHistory (Memory.recall sid), new SemaphoreSlim(1))
             do! gate.WaitAsync()
             try
                 try
@@ -101,6 +105,7 @@ let main args =
                     if not reply.Clips.IsEmpty then
                         let! mp3 = Render.render rawDir reply.Clips
                         replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3 }
+                        Memory.remember sid body.message reply.Intended (reply.Clips |> List.map _.Id)
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
@@ -139,6 +144,33 @@ let main args =
         match recent.TryGetValue id with
         | true, r -> Results.File(r.Mp3, "audio/mpeg")
         | _ -> Results.NotFound())) |> ignore
+
+    // Memory: a returning visitor's past exchanges, replayable; and "Forget me".
+    let pastTurn (sid: string) (t: Memory.Turn) =
+        let clips = t.ClipIds |> List.choose (currentLib().TryClip)
+        {| turn = t.Turn; question = t.Question; intended = t.Caption
+           clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |})
+           audio = $"/api/history/{sid}/{t.Turn}/audio" |}
+    app.MapGet("/api/history/{sid}", Func<string, IResult>(fun sid ->
+        if not (Memory.validSession sid) then Results.BadRequest() else
+        Results.Ok(Memory.recall sid |> List.map (pastTurn sid)))) |> ignore
+    app.MapGet("/api/history/{sid}/{turn:int}/audio", Func<string, int, Threading.Tasks.Task<IResult>>(fun sid turn ->
+        task {
+            if not (Memory.validSession sid) then return Results.BadRequest() else
+            match Memory.recall sid |> List.tryFind (fun t -> t.Turn = turn) with
+            | None -> return Results.NotFound()
+            | Some t ->
+                match t.ClipIds |> List.choose (currentLib().TryClip) with
+                | [] -> return Results.NotFound()
+                | clips ->
+                    let! mp3 = Render.render rawDir clips
+                    return Results.File(mp3, "audio/mpeg")
+        })).RequireRateLimiting("say") |> ignore
+    app.MapDelete("/api/history/{sid}", Func<string, IResult>(fun sid ->
+        if not (Memory.validSession sid) then Results.BadRequest() else
+        Memory.forget sid
+        sessions.TryRemove sid |> ignore
+        Results.NoContent())) |> ignore
 
     // Sharing: save a recent reply and get a link, /r/<id>.
     app.MapPost("/api/share", Func<ShareIn, IResult>(fun body ->

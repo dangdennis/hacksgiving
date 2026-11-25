@@ -25,6 +25,8 @@
   .clip { background:var(--chip); border-radius:8px; padding:3px 8px; font-size:.95rem; cursor:help; }
   .clip.on { outline:2px solid var(--accent2); }
   audio { width:100%; margin-top:10px; }
+  .divider { align-self:center; color:var(--muted); font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; }
+  .memo { color:var(--muted); font-size:.85rem; margin:14px 0 0; } .memo a { color:var(--accent2); }
   .share { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; color:var(--muted); }
   .share input[readonly] { flex:1; min-width:0; padding:6px 8px; font-size:.85rem; }
   .share a { color:var(--accent2); }
@@ -49,6 +51,7 @@
     <div><h1>Remy</h1><p class="sub">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches. Ask me anything.</p></div>
   </header>
   <div id="log"></div>
+  <p id="memory" class="memo" hidden>Remy remembers your conversation on this device. <a href="#" id="forget">Forget me</a></p>
   <section id="learning" hidden></section>
   <p style="font-size:.9rem;margin:10px 0 0"><a href="/stats.html" style="color:var(--accent2)">Library stats &rarr;</a></p>
   <footer id="sources"></footer>
@@ -60,8 +63,45 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const log = $('log'), face = $('face');
-  let sid = null;
+  // The session id lives in this browser so Remy remembers returning visitors.
+  const store = { get() { try { return localStorage.getItem('remy-session'); } catch { return null; } },
+                  set(v) { try { v ? localStorage.setItem('remy-session', v) : localStorage.removeItem('remy-session'); } catch {} } };
+  let sid = store.get();
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // Past exchanges from earlier visits, replayable, with a way to forget them.
+  async function loadHistory() {
+    if (!sid) return;
+    try {
+      const r = await fetch('/api/history/' + sid); if (!r.ok) return;
+      const turns = await r.json(); if (!turns.length) return;
+      log.appendChild(el('div', 'divider', 'Last time'));
+      for (const t of turns) {
+        log.appendChild(el('div', 'q', t.question));
+        const box = el('div', 'a'); log.appendChild(box);
+        showReply(box, { ...t, audio: null, reply_id: null });
+        const play = el('button', 'ghost', '▶ Play'); play.style.marginTop = '10px';
+        play.addEventListener('click', () => {
+          const a = el('audio'); a.controls = true; a.src = t.audio; play.replaceWith(a);
+          a.addEventListener('play', () => face.classList.add('talking'));
+          for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
+          a.play().catch(() => {});
+        });
+        box.appendChild(play);
+      }
+      log.appendChild(el('div', 'divider', 'Today'));
+      showMemory();
+    } catch {}
+  }
+  function showMemory() {
+    const m = $('memory'); if (!sid) { m.hidden = true; return; }
+    m.hidden = false;
+  }
+  async function forgetMe() {
+    if (!sid || !confirm('Delete your conversation with Remy from the server?')) return;
+    try { await fetch('/api/history/' + sid, { method: 'DELETE' }); } catch {}
+    sid = null; store.set(null); log.replaceChildren(); showMemory();
+  }
 
   function showReply(box, data) {
     box.textContent = '';
@@ -110,7 +150,7 @@
       const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: sid }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || r.statusText);
-      sid = data.session_id; showReply(box, data);
+      sid = data.session_id; store.set(sid); showReply(box, data); showMemory();
     } catch (err) { box.textContent = 'Static only: ' + err.message; box.classList.add('err'); }
     $('b').disabled = false; $('q').focus(); box.scrollIntoView({ block: 'end' });
   });
@@ -132,6 +172,8 @@
     } catch {}
   }
   refreshLearning(); setInterval(refreshLearning, 30000);
+  $('forget').addEventListener('click', (e) => { e.preventDefault(); forgetMe(); });
+  loadHistory(); showMemory();
 
   fetch('/api/sources').then(r => r.json()).then(list => {
     const f = $('sources'); f.append('Voices from: ');
