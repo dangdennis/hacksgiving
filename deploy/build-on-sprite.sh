@@ -49,12 +49,12 @@ dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
 rm -rf "$R/app" && mv "$R/app.new" "$R/app"
 
 echo "==> Service"
-# Connector gateway URLs (Anthropic, TypeSafe AI, Apify): remembered on the Sprite,
+# Connector gateway URLs (Anthropic, TypeSafe AI): remembered on the Sprite,
 # so later deploys without them keep using them.
 mkdir -p "$R/connectors"
 [ -f "$R/anthropic-base-url" ] && [ ! -f "$R/connectors/REMY_ANTHROPIC_BASE_URL" ] && mv "$R/anthropic-base-url" "$R/connectors/REMY_ANTHROPIC_BASE_URL"
 CONNECTOR_ENV=""
-for var in REMY_ANTHROPIC_BASE_URL REMY_TYPESAFE_BASE_URL REMY_APIFY_BASE_URL; do
+for var in REMY_ANTHROPIC_BASE_URL REMY_TYPESAFE_BASE_URL; do
   val="${!var:-}"
   if [ -n "$val" ]; then echo "$val" > "$R/connectors/$var"; elif [ -f "$R/connectors/$var" ]; then val=$(cat "$R/connectors/$var"); fi
   [ -n "$val" ] && CONNECTOR_ENV="$CONNECTOR_ENV,$var=$val"
