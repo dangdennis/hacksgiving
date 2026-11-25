@@ -84,7 +84,7 @@ Proactive chapters use at most half the daily chapter budget, so words people ac
 - `POST /api/say {"message"}`: "repeat after me". Splices the text directly, without Claude.
 - `POST /api/transcribe` (body: a recording): voice input. The page records up to 15 seconds with the browser's MediaRecorder; Remy forwards it to `corpus/stt_server.py`, a local Whisper (`base.en`) service on the Sprite that keeps the model loaded (about 1 s per question). Recordings are decoded in memory and never stored.
 - `GET /api/history/<session>` and `DELETE /api/history/<session>`: a returning visitor's past exchanges (replayable), and "Forget me". The browser keeps its session id; conversations live in the `conversations` table and are deleted after 30 idle days.
-- `/radio.html`: Remy's radio. Every recording is a station (`GET /api/stations`, audio from `GET /api/station/<id>` with range requests), spread across 88-108 MHz, playing as if live; Remy FM at 107.9 plays your last reply. Static fills the gaps, and stations fade in as you tune. Tune with the knob, the dial, the mouse wheel or arrow keys, or **with your hand**: MediaPipe hand tracking runs in the browser (the camera image never leaves the device; the model is served from the Sprite). Pinch thumb and index finger to grab the knob and turn your hand: a quarter turn is 4 MHz.
+- `/radio.html`: Remy's radio. Every recording is a station (`GET /api/stations`, audio from `GET /api/station/<id>` with range requests), spread across 88-108 MHz, playing as if live; Remy FM has three stations of its own (below). Static fills the gaps, and stations fade in as you tune. Tune with the knob, the dial, the mouse wheel or arrow keys, or **with your hand**: MediaPipe hand tracking runs in the browser (the camera image never leaves the device; the model is served from the Sprite). Pinch thumb and index finger to grab the knob and turn your hand: a quarter turn is 4 MHz.
 - `POST /api/share {"reply_id", "include_question"}`: save a recent reply and get a link, `/r/<id>`. The share page shows the clips, caption, audio and sources, with link-preview tags. Shared replies, including their MP3, are kept in the `shares` table; the question is saved only if the visitor chooses to include it.
 - `GET /api/sources`: the recordings in the library and their licenses.
 - `GET /api/learning`: vocabulary size, words being learned, and words recently learned.
@@ -97,6 +97,17 @@ The stats page (`/stats.html`) answers this in three ways:
 1. **Coverage of everyday English:** the share of the 100, 500, 1,000 and 3,000 most common English words that Remy can say. The word list comes from the `wordfreq` package and is loaded into `remy.db` on the Sprite (`corpus/common_words.py`); it isn't committed, because its data is CC BY-SA. Modern words like "video" will never be in pre-1930 recordings, so 100% isn't the goal.
 2. **How hard Claude works per reply,** over the last 100 replies: how often the first draft had every word, rewording attempts, missing words, the share of single-word clips, and reply time. Only counts are stored (the `replies` table), never questions.
 3. **New words per learned chapter:** each chapter adds fewer new words than the last, so a chapter that adds only a handful means more audio helps little.
+
+## Remy FM
+
+Remy FM's own programmes are made on the Sprite (`Radio.fs`) and played to every listener, joined mid-way as if live:
+
+- **News, 107.9.** Today's headlines come from public RSS feeds (`News.fs`; NPR and BBC News by default, or `REMY_NEWS_FEEDS`, comma-separated). Claude picks three stories (hopeful, curious or science ones; never deaths, violence, disasters, crime or illness, and nothing partisan) and writes a short bulletin in plain, old-fashioned words. Remy then says each line with the usual tools, so a modern story comes out in 1930s radio, Apollo 11 and audiobook voices. The caption shows what was said and the real headline behind it. News words don't go on the learner's wishlist.
+- **The Volta & Moth Hour, 106.3.** Two house robots argue a light topic in six lines. **Captain Volta** speaks only with the speeches, mission audio and science writing (`Library.Only`); **Auntie Moth** only with the storybooks, so each has a real voice of its own. Each voice also gets its own colour (Volta a touch higher and metallic, Moth lower in a bigger room), and each has a 3D robot built from its own recordings, which moves only to its own lines.
+- **Call in.** A signed-in listener types or speaks to the hosts (`POST /api/show/call`), and both answer live, in character. The show ducks while the answer plays. A call costs about the same as a reply and comes out of the caller's budget and question limits.
+- **Your last reply, 104.9.**
+
+A broadcast is made when someone tunes in and the last one is stale (news after 6 hours, the show after 8), never more than once per 30 minutes per programme, and only within the radio's own daily budget (below). Each takes a few minutes: the lines are spliced in parallel, rendered, coloured and joined (`Render.join`), and the last ten of each kind are kept in the `broadcasts` table. Meanwhile the station plays Remy's greeting. `GET /api/broadcast/news` and `/show` describe the current one (lines, timeline, audio URL); `GET /api/radio/hosts` describes the hosts. With `REMY_DEV=1`, `GET /api/dev/news` shows the headlines and `GET /api/dev/voices?text=...` says the same words in Remy's, Volta's and Moth's voices.
 
 ## Deploy to a Sprite
 
@@ -144,13 +155,14 @@ A new code is printed once; copy it then.
 
 ## Claude spending caps
 
-Every Claude call, for replies and the learner, is recorded in the `usage` table with its tokens and an estimated cost at list prices. Before Remy answers, it checks three budgets; when one is used up it says its batteries are flat until tomorrow instead of calling Claude.
+Every Claude call, for replies, the learner and the radio, is recorded in the `usage` table with its tokens and an estimated cost at list prices. Before Remy answers, it checks its budgets; when one is used up it says its batteries are flat until tomorrow instead of calling Claude.
 
 | Variable | Default | Budget |
 |---|---|---|
 | `REMY_DAILY_USD` | 5.00 | The whole app, per day |
 | `REMY_USER_DAILY_USD` | 0.50 | Each account, per day (override per account with `invites.py budget`) |
 | `REMY_LEARNER_DAILY_USD` | 1.50 | The learner's share of the daily budget |
+| `REMY_RADIO_DAILY_USD` | 1.00 | Remy FM's news and show episodes (about $0.15-0.25 each); call-ins count against the caller |
 
 The reply loop caches the growing conversation (cached input costs about 5% of normal), which cuts the cost of each step. The stats page shows today's spend against the budget, as totals only; `invites.py list` shows each account's spend. **Also set a monthly spend limit on the API key's workspace in the Claude Console**: it's the hard backstop if everything else failed.
 

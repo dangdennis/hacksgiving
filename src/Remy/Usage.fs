@@ -4,6 +4,7 @@
 ///  - the whole app's daily budget   (REMY_DAILY_USD, default $5)
 ///  - the account's daily budget      (accounts.daily_budget, else REMY_USER_DAILY_USD, default $0.50)
 ///  - the learner's share of the day  (REMY_LEARNER_DAILY_USD, default $1.50)
+///  - the radio's share of the day    (REMY_RADIO_DAILY_USD, default $1: news bulletins and show episodes)
 /// Your Anthropic Console spend limit remains the hard backstop.
 module Remy.Usage
 
@@ -18,6 +19,7 @@ let private envUsd name (fallback: float) =
 let dailyUsd = envUsd "REMY_DAILY_USD" 5.0
 let userDailyUsd = envUsd "REMY_USER_DAILY_USD" 0.5
 let learnerDailyUsd = envUsd "REMY_LEARNER_DAILY_USD" 1.5
+let radioDailyUsd = envUsd "REMY_RADIO_DAILY_USD" 1.0
 
 /// USD per million tokens: (input, output, cache read, cache write). Estimates for budgeting;
 /// a request a fallback model served is still priced as the requested model.
@@ -65,3 +67,6 @@ let blockReason (acct: Auth.Account) =
     else None
 
 let learnerMayRun () = spentToday () < dailyUsd && learnerSpentToday () < learnerDailyUsd
+
+let radioSpentToday () = spent "SELECT sum(cost_usd) FROM usage WHERE at >= date('now') AND kind = 'radio'" []
+let radioMayRun () = spentToday () < dailyUsd && radioSpentToday () < radioDailyUsd

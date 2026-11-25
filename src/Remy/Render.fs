@@ -340,3 +340,64 @@ let palette (variant: int) : Task<byte[]> =
             addGesture args chains next g (1000 + i * 7919 + variant * 104729) label "apad=pad_dur=0.7"
             yield label ]
     finish args chains labels
+
+/// Exact length of an MP3 in seconds, by decoding it: piped MP3s have no length
+/// header, so ffprobe could only estimate from the bitrate (off by seconds for VBR).
+let private mp3Seconds (path: string) : Task<float> =
+    task {
+        let psi = ProcessStartInfo("ffmpeg", RedirectStandardOutput = true, RedirectStandardError = true)
+        for a in [ "-nostdin"; "-v"; "error"; "-i"; path; "-f"; "s16le"; "-ac"; "1"; "-ar"; "8000"; "pipe:1" ] do psi.ArgumentList.Add a
+        use p = Process.Start psi
+        let errTask = p.StandardError.ReadToEndAsync()
+        let buf = Array.zeroCreate<byte> 65536
+        let mutable total = 0L
+        let mutable n = 1
+        while n > 0 do
+            let! k = p.StandardOutput.BaseStream.ReadAsync(buf, 0, buf.Length)
+            n <- k
+            total <- total + int64 k
+        do! p.WaitForExitAsync()
+        let! _ = errTask
+        return float total / 16000.0
+    }
+
+/// One rendered line of a radio broadcast, with the filter that gives its speaker
+/// their own colour ("" for none; it must keep the duration, e.g. asetrate+atempo).
+type Part = { Mp3: byte[]; Timeline: Segment' list; Colour: string }
+
+/// Join rendered lines into one broadcast with a short pause between them.
+/// Returns the MP3, the joined timeline, and where each part starts and ends (s).
+let join (parts: Part list) (pause: float) : Task<byte[] * Segment' list * (float * float) list> =
+    task {
+        if parts.IsEmpty then invalidArg "parts" "nothing to join"
+        let dir = Path.Combine(Path.GetTempPath(), "remy-join-" + Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory dir |> ignore
+        try
+            let files = parts |> List.mapi (fun i p -> let f = Path.Combine(dir, $"{i}.mp3") in File.WriteAllBytes(f, p.Mp3); f)
+            let! lengths = files |> List.map mp3Seconds |> Task.WhenAll
+            let args = ResizeArray<string>([ "-nostdin"; "-v"; "error" ])
+            for f in files do args.AddRange [ "-i"; f ]
+            let n = parts.Length
+            let chains =
+                [ for i, p in List.indexed parts do
+                    let colour = if String.IsNullOrWhiteSpace p.Colour then "" else p.Colour + ","
+                    let pad = if i < n - 1 then $",apad=pad_dur={f pause}" else ""
+                    yield $"[{i}:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,{colour}aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono{pad}[p{i}]" ]
+            let order = [ for i in 0 .. n - 1 -> $"[p{i}]" ] |> String.concat ""
+            let graph = String.concat ";" chains + $";{order}concat=n={n}:v=0:a=1,alimiter=limit=0.9,asetpts=N/SR/TB[out]"
+            args.AddRange [ "-filter_complex"; graph; "-map"; "[out]"; "-c:a"; "libmp3lame"; "-q:a"; "4"; "-f"; "mp3"; "pipe:1" ]
+            let! mp3 = runFfmpeg args
+            let mutable t = 0.0
+            let spans = ResizeArray()
+            let timeline = ResizeArray<Segment'>()
+            for i, p in List.indexed parts do
+                let start = t
+                for s in p.Timeline do
+                    timeline.Add { s with Start = Math.Round(start + s.Start, 3); End = Math.Round(start + min s.End lengths[i], 3) }
+                t <- t + lengths[i]
+                spans.Add(Math.Round(start, 3), Math.Round(t, 3))
+                if i < n - 1 then t <- t + pause
+            return mp3, List.ofSeq timeline, List.ofSeq spans
+        finally
+            try Directory.Delete(dir, true) with _ -> ()
+    }

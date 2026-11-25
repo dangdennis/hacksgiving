@@ -134,6 +134,15 @@ CREATE TABLE IF NOT EXISTS phrases (          -- natural phrases with meaning ve
   vec       BLOB NOT NULL                  -- float32 x 384, unit length
 );
 CREATE INDEX IF NOT EXISTS phrases_source ON phrases(source_id);
+CREATE TABLE IF NOT EXISTS broadcasts (        -- Remy FM's news bulletins and show episodes (src/Remy/Radio.fs)
+  id        TEXT PRIMARY KEY,
+  kind      TEXT NOT NULL,                      -- 'news' or 'show'
+  made_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  title     TEXT NOT NULL,
+  lines     TEXT NOT NULL,                      -- JSON: who says what, and when
+  timeline  TEXT NOT NULL,                      -- JSON: what plays when, for the robots
+  mp3       BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

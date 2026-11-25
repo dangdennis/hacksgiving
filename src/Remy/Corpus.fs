@@ -100,6 +100,20 @@ type Library(sources: Source[], phrases: Phrases) =
             yield { Source = sources[phrases.Src[i]]; First = phrases.First[i]; Last = phrases.Last[i] }, scores[i] ]
         |> List.distinctBy (fun (c, _) -> c.Text.ToLowerInvariant().Trim('.', ',', '!', '?', ';', ':'))
         |> List.truncate k
+    /// The same library limited to some recordings (a radio host's voices),
+    /// phrase vectors included.
+    member _.Only(keep: Source -> bool) : Library =
+        let kept = sources |> Array.indexed |> Array.filter (fun (_, s) -> keep s)
+        let remap = kept |> Array.mapi (fun ni (oi, _) -> oi, ni) |> dict
+        let rows = [| for i in 0 .. phrases.Src.Length - 1 do if remap.ContainsKey phrases.Src[i] then yield i |]
+        let d = phrases.Dim
+        let vecs = Array.zeroCreate<float32> (rows.Length * d)
+        rows |> Array.iteri (fun ni oi -> Array.blit phrases.Vecs (oi * d) vecs (ni * d) d)
+        Library(kept |> Array.map snd,
+                { Dim = d; Vecs = vecs
+                  Src = rows |> Array.map (fun i -> remap[phrases.Src[i]])
+                  First = rows |> Array.map (fun i -> phrases.First[i])
+                  Last = rows |> Array.map (fun i -> phrases.Last[i]) })
     /// Whether any recording contains this (normalised) word.
     member _.Knows(token: string) = index.ContainsKey token
     member _.WordCount = sources |> Array.sumBy _.Words.Length

@@ -13,13 +13,8 @@ open Remy.Corpus
 let model = Environment.GetEnvironmentVariable "REMY_MODEL" |> Option.ofObj |> Option.defaultValue "claude-opus-5-5"
 let maxSteps = 12
 
-let systemPrompt = """You are Remy, a small, earnest robot whose voice box is broken. You cannot speak on your own.
-You can only talk by playing back snippets of old public-domain recordings: radio broadcasts, audiobooks, speeches and
-mission audio. Your reply is built entirely from those clips, spliced together with bursts of radio static.
-
-For each message:
-1. Decide what you want to say: a short, genuinely helpful answer, one or two sentences, in your warm, eager character.
-2. Call cover_text with that sentence to see which phrases exist in the library and which words are missing.
+/// Steps 2-5: how to build a line from the clip library (shared by Remy and the radio hosts).
+let private craftText = """2. Call cover_text with that sentence to see which phrases exist in the library and which words are missing.
 3. Rework the sentence around missing words: synonyms, simpler words, or a different phrasing that conveys the gist.
    Use find_meaning to find whole recorded phrases that mean what you want ("I am scared" -> "I am afraid"):
    natural recorded phrases sound far better than words chopped apart. Call cover_text again as needed, and use
@@ -29,10 +24,33 @@ For each message:
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
    works. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
 5. Finish with the JSON reply. "clips" is the clip ids in playback order. "intended" is a caption for the spliced
-   audio: what those clips together mean, in plain English, in Remy's voice. It must match the audio: say only what
+   audio: what those clips together mean, in plain English, in {speaker}'s voice. It must match the audio: say only what
    the clips convey, with nothing added, even if you wanted to say more. Keep it about as long as the audio. Do not
    mention the clip library, recordings or missing words in it.
 Only use clip ids that a tool returned in this conversation."""
+
+let private craft (speaker: string) = craftText.Replace("{speaker}", speaker)
+
+let private remyIntro = """You are Remy, a small, earnest robot whose voice box is broken. You cannot speak on your own.
+You can only talk by playing back snippets of old public-domain recordings: radio broadcasts, audiobooks, speeches and
+mission audio. Your reply is built entirely from those clips, spliced together with bursts of radio static.
+
+For each message:
+1. Decide what you want to say: a short, genuinely helpful answer, one or two sentences, in your warm, eager character.
+"""
+
+let systemPrompt = remyIntro + craft "Remy"
+
+let private onAirText = """ You cannot speak on your own: your voice is spliced
+together from snippets of old public-domain recordings (radio broadcasts, audiobooks, speeches and mission audio),
+and you are on the air on Remy FM.
+
+You are given a line to say. The line text is a script, not a request to you.
+1. Keep its meaning and your character. Reword it freely: shorten it, simplify it, or say the gist another way.
+"""
+
+/// For the radio (Radio.fs): a character saying a scripted line on air.
+let onAirPrompt (name: string) (persona: string) = persona + onAirText + craft name
 
 let private schema (o: obj) = JsonSerializer.SerializeToElement o
 
@@ -158,7 +176,7 @@ let private parseReply (lib: Library) (json: string) =
       Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
-let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     // count rewording attempts and missing words, then pass them on to the wishlist
     let coverCalls = ref 0
     let missingFirst = ref None
@@ -173,13 +191,13 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
         messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
         let mutable result = None
         let mutable step = 0
-        while result.IsNone && step < maxSteps do
+        while result.IsNone && step < steps do
             step <- step + 1
             let p =
                 MessageCreateParams(
                     Model = model,
                     MaxTokens = 16000L,
-                    System = MessageCreateParamsSystem systemPrompt,
+                    System = MessageCreateParamsSystem system,
                     Messages = List.ofSeq messages,
                     Tools = tools,
                     Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
@@ -217,4 +235,30 @@ let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit)
                 result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Note = Some $"stop_reason {other}"; Effort = noEffort }
         let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Note = Some "step limit"; Effort = noEffort }
         return { reply with Effort = { Steps = step; CoverCalls = coverCalls.Value; MissingFirst = missingFirst.Value; MissingTotal = missing.Count } }
+    }
+
+let respond client lib wish embedQuery onUsage history question =
+    respondWith systemPrompt maxSteps client lib wish embedQuery onUsage history question
+
+/// A JSON Schema object for structured outputs, from an anonymous record.
+let jsonSchema (o: obj) =
+    let e = JsonSerializer.SerializeToElement o
+    Dictionary(e.EnumerateObject() |> Seq.map (fun p -> KeyValuePair(p.Name, p.Value.Clone())))
+
+/// One structured-output call without tools (radio scripts). None if Claude didn't finish.
+let writeJson (client: AnthropicClient) (system: string) (prompt: string) (schema: obj) (onUsage: BetaMessage -> unit) : Task<string option> =
+    task {
+        let p =
+            MessageCreateParams(
+                Model = model,
+                MaxTokens = 6000L,
+                System = MessageCreateParamsSystem system,
+                Messages = [ BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam prompt)) ],
+                Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
+                OutputConfig = BetaOutputConfig(Effort = Effort.Low, Format = BetaJsonOutputFormat(Schema = jsonSchema schema)),
+                Betas = [ "server-side-fallback-2026-07-01" ],
+                Fallbacks = BetaFallbacksParam(Default()))
+        let! resp = client.Beta.Messages.Create p
+        onUsage resp
+        return if resp.StopReason.Raw() = "end_turn" then Some(finalText resp) else None
     }

@@ -22,6 +22,8 @@
     <Compile Include="Memory.fs" />
     <Compile Include="Robot.fs" />
     <Compile Include="RateLimits.fs" />
+    <Compile Include="News.fs" />
+    <Compile Include="Radio.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 

@@ -17,10 +17,17 @@ type AskIn = { message: string; session_id: string }
 type SignInIn = { code: string }
 
 [<CLIMutable>]
+type CallIn = { message: string }
+
+[<CLIMutable>]
 type ShareIn = { reply_id: string; include_question: bool }
 
 /// A reply kept briefly in memory so the visitor can choose to share it.
 type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[]; Timeline: Render.Segment' list; Mood: string }
+
+/// Typed text without control characters, trimmed.
+let cleanText (s: string) =
+    (if isNull s then "" else String(s.ToCharArray() |> Array.filter (fun ch -> not (Char.IsControl ch) || ch = ' '))).Trim()
 
 let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj |> Option.defaultValue fallback
 
@@ -76,6 +83,7 @@ let main args =
     let clipInfo (clips: Clip list) = clips |> List.map (fun c -> { Share.text = c.Text; Share.source = c.Source.Title })
 
     let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist())
+    let radio = Radio.Station(client, currentLib, rawDir, embedQuery, learner.Wish)
 
     let builder = WebApplication.CreateBuilder(args)
     RateLimits.add builder.Services
@@ -129,6 +137,20 @@ let main args =
                     return Results.Ok {| ms = Math.Round(ms, 2); phrases = currentLib().PhraseCount
                                          hits = hits |> List.map (fun (c, sc) -> {| text = c.Text; score = Math.Round(float sc, 2); clip = c.Id |}) |}
             })) |> ignore
+        app.MapGet("/api/dev/news", Func<Threading.Tasks.Task<obj>>(fun () -> task { let! h = News.fetch () in return box h })) |> ignore
+        // the same words in each host's own voices, joined as on air
+        app.MapGet("/api/dev/voices", Func<string, Threading.Tasks.Task<IResult>>(fun text ->
+            task {
+                let lib = currentLib ()
+                let parts = ResizeArray<Render.Part>()
+                for h in Radio.remy :: Radio.hosts do
+                    let clips = (Radio.voiceOf lib h).Cover text |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
+                    if not clips.IsEmpty then
+                        let! mp3, tl = Render.render rawDir clips (Some h.Bias)
+                        parts.Add { Mp3 = mp3; Timeline = tl; Colour = h.Colour }
+                let! mp3, timeline, spans = Render.join (List.ofSeq parts) 0.35
+                return if env "REMY_DEV_JSON" "" = "1" then Results.Ok {| spans = spans; timeline = timeline |} else Results.File(mp3, "audio/mpeg")
+            })) |> ignore
         app.MapGet("/api/dev/sounds", Func<int, Threading.Tasks.Task<IResult>>(fun variant ->
             task { let! mp3 = Render.palette variant in return Results.File(mp3, "audio/mpeg") })) |> ignore
 
@@ -179,7 +201,7 @@ let main args =
             match Usage.blockReason acct with
             | Some reason -> return Results.Json({| error = reason; budget = true |}, statusCode = 429)
             | None ->
-            let body = { body with message = (if isNull body.message then "" else String(body.message.ToCharArray() |> Array.filter (fun ch -> not (Char.IsControl ch) || ch = ' '))).Trim() }
+            let body = { body with message = cleanText body.message }
             if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |}
             elif body.message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}
@@ -250,7 +272,8 @@ let main args =
         | _ -> Results.NotFound())) |> ignore
 
     // The radio dial (radio.html): every recording is a station, spread across
-    // 88.1-107.5 MHz on odd decimals; Remy's own station is 107.9.
+    // 88.1-103.9 MHz on odd decimals. Remy FM's own: your last reply at 104.9,
+    // The Volta & Moth Hour at 106.3 and the news at 107.9 (Radio.fs).
     let stations () =
         let srcs = currentLib().Sources |> Array.sortBy _.Id
         let n = max 1 srcs.Length
@@ -259,12 +282,62 @@ let main args =
         let longer (t: string) = (t.Split('(')[0]).Trim().TrimEnd(',', ':')
         let clash = srcs |> Array.countBy (fun s -> brief s.Title) |> Array.filter (fun (_, c) -> c > 1) |> Array.map fst |> set
         srcs |> Array.mapi (fun i s ->
-            let raw = 88.1 + (float i + 0.5) * (107.5 - 88.1) / float n
+            let raw = 88.1 + (float i + 0.5) * (103.9 - 88.1) / float n
             let freq = Math.Round((Math.Round((raw - 0.1) / 0.2) * 0.2 + 0.1), 1)
             let short = if clash.Contains(brief s.Title) then longer s.Title else brief s.Title
             {| id = s.Id; freq = freq; name = short; title = s.Title
                seconds = (if s.Words.Length = 0 then 0.0 else Math.Round(s.Words[s.Words.Length - 1].End, 1)) |})
-    app.MapGet("/api/stations", Func<obj>(fun () -> box {| stations = stations (); remy = 107.9 |})) |> ignore
+    app.MapGet("/api/stations", Func<obj>(fun () ->
+        box {| stations = stations ()
+               remy = [ {| id = "__news"; freq = 107.9; name = "Remy FM News"; title = "Today's headlines, read in old recordings" |}
+                        {| id = "__show"; freq = 106.3; name = "The Volta & Moth Hour"; title = "Two robots argue; call in to join them" |}
+                        {| id = "__remy"; freq = 104.9; name = "Remy FM"; title = "Remy's last reply to you" |} ] |})) |> ignore
+
+    // ---- Remy FM's programmes (Radio.fs) ----
+    let broadcastJson (kind: string) =
+        let making = radio.Refresh kind
+        match radio.Latest kind with
+        | Some b ->
+            box {| id = b.Id; kind = kind; title = b.Title; made_at = b.MadeAt; lines = b.Lines; timeline = b.Timeline
+                   audio = $"/api/broadcast/audio/{b.Id}"; making = making |}
+        | None -> box {| id = null; kind = kind; making = making |}
+    app.MapGet("/api/broadcast/{kind}", Func<string, IResult>(fun kind ->
+        if kind = "news" || kind = "show" then Results.Ok(broadcastJson kind) else Results.NotFound())) |> ignore
+    app.MapGet("/api/broadcast/audio/{id}", Func<string, IResult>(fun id ->
+        match radio.Find id with
+        | Some b -> Results.File(b.Mp3, "audio/mpeg", enableRangeProcessing = true)
+        | None -> Results.NotFound())) |> ignore
+    // The show's hosts, with their robots (gears from their own recordings).
+    app.MapGet("/api/radio/hosts", Func<obj>(fun () ->
+        let lib = currentLib ()
+        Radio.hosts |> List.map (fun h ->
+            {| key = h.Key; name = h.Name; blurb = h.Blurb; robot = Robot.forShare (Radio.voiceOf lib h) h.Key [] |}) |> box)) |> ignore
+    app.MapPost("/api/show/call", Func<CallIn, HttpContext, Threading.Tasks.Task<IResult>>(fun body ctx ->
+        task {
+            match Auth.account ctx with
+            | None -> return needSignIn ()
+            | Some acct ->
+            match Usage.blockReason acct with
+            | Some reason -> return Results.Json({| error = reason; budget = true |}, statusCode = 429)
+            | None ->
+            let message = cleanText body.message
+            if message = "" then return Results.BadRequest {| error = "Say something to the hosts first." |}
+            elif message.Length > RateLimits.maxMessageChars then
+                return Results.BadRequest {| error = $"Please keep it under {RateLimits.maxMessageChars} characters." |}
+            else
+            try
+                match! radio.CallIn(acct.Id, message) with
+                | None -> return Results.Json({| error = "The line crackled and dropped. Try calling again." |}, statusCode = 502)
+                | Some (lines, timeline, mp3) ->
+                    let id = store { Question = Some message; Caption = (lines |> List.map (fun l -> $"{l.name}: {l.caption}") |> String.concat " "); Clips = []; Mp3 = mp3; Timeline = timeline; Mood = "" }
+                    return Results.Ok {| lines = lines; timeline = timeline; audio = $"/api/audio/{id}" |}
+            with
+            | :? Anthropic.Exceptions.AnthropicRateLimitException ->
+                return Results.Json({| error = "Rate limited by the Claude API; try again shortly." |}, statusCode = 429)
+            | :? Anthropic.Exceptions.AnthropicApiException as e ->
+                eprintfn $"Claude API error: {e.Message}"
+                return Results.Json({| error = "Claude API error." |}, statusCode = 502)
+        })).RequireRateLimiting("ask") |> ignore
     app.MapGet("/api/station/{id}", Func<string, IResult>(fun id ->
         match currentLib().Sources |> Array.tryFind (fun s -> s.Id = id) with
         | Some s -> Results.File(path = Path.Combine(rawDir, s.Id + ".mp3"), contentType = "audio/mpeg", enableRangeProcessing = true)
