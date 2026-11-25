@@ -33,6 +33,8 @@ Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated fro
 - **Pistons, antenna, eyes:** follow the gestures between phrases (transform fires the pistons, warble wobbles the antenna, glitch flickers the eyes, scan sweeps them, power-down dims them).
 - **Hex-nut badges:** words you wished for that Remy has since learned.
 
+**Ray-traced idle portrait:** on desktop, after about 3 seconds with no audio and no dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly. The glass dome refracts the gears, the glowing eyes light the visor, and shadows soften, refining for up to 400 samples. Any click, drag or audio returns to real time.
+
 The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated enamel, metal trim, dark glass visor, a glass dome), lit by a studio environment with bloom on the eyes and lights. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to the simple face.
 
 ### Remy's moods (TypeSafe AI)

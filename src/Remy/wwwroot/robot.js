@@ -4,7 +4,8 @@
 //   chest grille             = the voice itself (pulses with the live loudness)
 //   hex-nut badges           = words you taught Remy
 //   pistons, antenna, eyes   = Remy's sound gestures (transform, warble, glitch, scan...)
-// Synced to the audio with the timeline from the splicer.
+// Synced to the audio with the timeline from the splicer. When idle (desktop only),
+// it path-traces itself into a photoreal portrait (three-gpu-pathtracer, loaded lazily).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -13,6 +14,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- seeded randomness ----------
 function rng(seed) {
@@ -107,16 +109,18 @@ export async function createRobot(container, spec, opts = {}) {
   const grille = new THREE.Group(); grille.position.set(0, torso.position.y + 0.02, 0.46); robot.add(grille);
   add(new THREE.TorusGeometry(0.3, 0.035, 16, 64), trim, grille);
   const core = add(new THREE.CircleGeometry(0.28, 48), glowMat, grille, false); core.position.z = -0.01;
-  const holes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 10), rubber, 37);
-  const m4 = new THREE.Matrix4(); let n = 0;
+  // perforations: merged into one mesh (the path tracer doesn't support instancing)
+  const holeGeos = [];
   for (let ring = 0; ring <= 3; ring++) {
-    const count = ring === 0 ? 1 : ring * 6 + (ring === 3 ? 0 : 0);
-    for (let k = 0; k < count && n < 37; k++) {
+    const count = ring === 0 ? 1 : ring * 6;
+    for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2, rr = ring * 0.075;
-      m4.makeRotationX(Math.PI / 2).setPosition(Math.cos(a) * rr, Math.sin(a) * rr, 0.005); holes.setMatrixAt(n++, m4);
+      const g = new THREE.CylinderGeometry(0.022, 0.022, 0.03, 10);
+      g.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(Math.cos(a) * rr, Math.sin(a) * rr, 0.005));
+      holeGeos.push(g);
     }
   }
-  holes.count = n; grille.add(holes);
+  add(mergeGeometries(holeGeos), rubber, grille, false);
   // taught-word badges: hex nuts on the chest
   (spec.taught || []).slice(0, 8).forEach((word, i) => {
     const nut = add(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5 + i * 0.07) % 1, 0.6, 0.55), metalness: 0.9, roughness: 0.25 }));
@@ -192,6 +196,43 @@ export async function createRobot(container, spec, opts = {}) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.4, 0.9); composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  // ---------- ray-traced idle portrait ----------
+  // After a few seconds with no audio and no dragging, freeze the pose and let a
+  // GPU path tracer render the scene properly: the glass dome refracts the gears,
+  // the eyes light the visor, shadows soften. Any interaction returns to real time.
+  const canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
+  let tracer = null, tracing = false, lastActive = performance.now(), saved = null;
+  const badge = document.createElement('div');
+  Object.assign(badge.style, { position: 'absolute', left: '12px', bottom: '10px', font: '12px ui-sans-serif, system-ui', color: 'var(--muted, #888)', pointerEvents: 'none', display: 'none' });
+  container.style.position = container.style.position || 'relative'; container.append(badge);
+  const activity = () => { lastActive = performance.now(); if (tracing) stopTracing(); };
+  renderer.domElement.addEventListener('pointerdown', activity);
+  renderer.domElement.addEventListener('wheel', activity, { passive: true });
+  async function startTracing() {
+    tracing = true;
+    try {
+      if (!tracer) {
+        const { WebGLPathTracer, GradientEquirectTexture } = await import('three-gpu-pathtracer');
+        tracer = new WebGLPathTracer(renderer);
+        tracer.tiles.set(2, 2); tracer.bounces = 6; tracer.transmissiveBounces = 8; tracer.minSamples = 1; tracer.fadeDuration = 400;
+        const sky = new GradientEquirectTexture();
+        sky.topColor.set(0xfff6ea); sky.bottomColor.set(scene.background); sky.update();
+        saved = { sky };
+      }
+      if (!tracing) return;
+      // the tracer wants a real equirect environment and a matte floor that catches light
+      saved.env = scene.environment; saved.floorMat = floor.material;
+      scene.environment = saved.sky;
+      floor.material = new THREE.MeshStandardMaterial({ color: scene.background, roughness: 1 });
+      tracer.setScene(scene, camera);
+      badge.style.display = 'block';
+    } catch (e) { console.warn('path tracing unavailable', e); tracing = false; tracer = null; }
+  }
+  function stopTracing() {
+    tracing = false; badge.style.display = 'none';
+    if (saved?.env) { scene.environment = saved.env; floor.material = saved.floorMat; saved.env = null; }
+  }
+
   // ---------- animation state ----------
   let audio = null, timeline = [], analyser = null, buf = null, mood = MOODS.curious, energy = 0.6, station = null;
   const clock = new THREE.Clock();
@@ -206,8 +247,22 @@ export async function createRobot(container, spec, opts = {}) {
   function current(t) { return timeline.find(seg => t >= seg.start && t < seg.end); }
 
   function frame() {
-    const dt = Math.min(0.05, clock.getDelta()), T = clock.elapsedTime;
     const playing = audio && !audio.paused && !audio.ended;
+    if (playing) lastActive = performance.now();
+    if (tracing) {
+      if (playing) stopTracing();
+      else {
+        if (tracer && saved?.env !== undefined && saved.env !== null && tracer.samples < 400) {
+          tracer.renderSample();
+          badge.textContent = `ray-traced · ${Math.floor(tracer.samples)} samples`;
+        }
+        clock.getDelta();
+        raf = requestAnimationFrame(frame); return;
+      }
+    } else if (canTrace && !playing && performance.now() - lastActive > 3000 && !document.hidden) {
+      startTracing(); raf = requestAnimationFrame(frame); return;
+    }
+    const dt = Math.min(0.05, clock.getDelta()), T = clock.elapsedTime;
     const seg = playing ? current(audio.currentTime) : null;
     const g = seg?.kind === 'gesture' ? seg.gesture : null;
     const p = seg ? (audio.currentTime - seg.start) / Math.max(0.01, seg.end - seg.start) : 0;   // progress in segment
@@ -275,6 +330,7 @@ export async function createRobot(container, spec, opts = {}) {
   return {
     /** Play along with an <audio> element, following the splicer's timeline. */
     play(el, segs, m) {
+      activity();
       audio = el; timeline = segs || [];
       if (m && MOODS[m.mood]) { mood = MOODS[m.mood]; energy = m.energy ?? energy; }
       try {
@@ -293,7 +349,7 @@ export async function createRobot(container, spec, opts = {}) {
     /** Scene, camera and the robot group, for the ray-traced portrait. */
     get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; },
     pause(on) { if (on) cancelAnimationFrame(raf); else raf = requestAnimationFrame(frame); },
-    dispose() { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); },
+    dispose() { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
   };
 }
 
