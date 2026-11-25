@@ -5,7 +5,7 @@
   python deploy/invites.py revoke <id>                       disable a code and sign it out
   python deploy/invites.py budget <id> <USD|default>         change an account's daily budget
 
-On the Sprite:  sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py list
+On the Sprite:  sprite exec -s remy -- sh -c '~/remy/venv/bin/python ~/remy/src/deploy/invites.py list'
 """
 import hashlib, pathlib, secrets, sys
 

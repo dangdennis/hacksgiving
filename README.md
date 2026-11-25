@@ -111,10 +111,10 @@ Asking Remy spends Claude credits, so it needs an invite code. Each code is an a
 Manage codes on the Sprite:
 
 ```sh
-sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py create "Hacksgiving judges"
-sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py list
-sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py revoke <id>
-sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py budget <id> <USD|default>
+sprite exec -s remy -- sh -c '~/remy/venv/bin/python ~/remy/src/deploy/invites.py create "Hacksgiving judges"'
+sprite exec -s remy -- sh -c '~/remy/venv/bin/python ~/remy/src/deploy/invites.py list'
+sprite exec -s remy -- sh -c '~/remy/venv/bin/python ~/remy/src/deploy/invites.py revoke <id>'
+sprite exec -s remy -- sh -c '~/remy/venv/bin/python ~/remy/src/deploy/invites.py budget <id> <USD|default>'
 ```
 
 A new code is printed once; copy it then.
