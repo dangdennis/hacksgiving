@@ -241,7 +241,8 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                             log $"learning {joined}"
                             try
                                 try
-                                    do! runJob targets budget
+                                    // keep the Sprite awake for the whole job, or transcription freezes when nobody's connected
+                                    do! Sprite.keepAwake "remy-learner" (fun () -> runJob targets budget)
                                 with e -> log $"job failed: {e.Message}"
                             finally
                                 let lib = getLib ()

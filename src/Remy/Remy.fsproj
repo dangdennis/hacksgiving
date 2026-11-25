@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="Db.fs" />
+    <Compile Include="Sprite.fs" />
     <Compile Include="Corpus.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />

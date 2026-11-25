@@ -49,6 +49,7 @@ elif [ -f "$R/anthropic-base-url" ]; then REMY_ANTHROPIC_BASE_URL=$(cat "$R/anth
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1,REMY_PYTHON=$R/venv/bin/python,REMY_INGEST=$SRC/corpus/ingest.py"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
 sprite-env services delete remy >/dev/null 2>&1 || true
+pkill -f "corpus/ingest.py add" 2>/dev/null || true   # a learner job interrupted by the restart is retried
 sprite-env services create remy --cmd "$R/app/Remy" --dir "$R/app" --env "$ENV" --http-port 8080 --no-stream >/dev/null
 for i in $(seq 1 30); do curl -sf localhost:8080/healthz && echo && exit 0; sleep 1; done
 echo "Remy did not come up; see /.sprite/logs/services/remy.log" >&2; exit 1
