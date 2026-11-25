@@ -77,6 +77,25 @@ let main args =
 
     Memory.purge ()
 
+    // Daily database backup (data/backups/remy-YYYY-MM-DD.db, last 7 kept). Checked
+    // every 30 minutes while the Sprite is awake; it sleeps when idle, so "nightly"
+    // means the first time it's awake each day.
+    let backupDir = Path.Combine(dataDir, "backups")
+    let backup () =
+        try
+            Directory.CreateDirectory backupDir |> ignore
+            let target = Path.Combine(backupDir, $"""remy-{DateTime.UtcNow:``yyyy-MM-dd``}.db""")
+            if not (File.Exists target) then
+                use con = Db.openConn ()
+                Db.exec con "VACUUM INTO $p" [ "$p", box target ]
+                let all = Directory.GetFiles(backupDir, "remy-*.db") |> Array.sortDescending
+                for old in all |> Array.indexed |> Array.filter (fun (i, _) -> i >= 7) |> Array.map snd do File.Delete old
+                printfn $"Backed up the database to {target}"
+        with e -> eprintfn $"backup failed: {e.Message}"
+    let backups = new Threading.PeriodicTimer(TimeSpan.FromMinutes 30.0)
+    backup ()
+    task { while! backups.WaitForNextTickAsync() do backup () } |> ignore
+
     if env "REMY_LEARN" "on" <> "off" then
         learner.Run(app.Lifetime.ApplicationStopping) |> ignore
 
@@ -116,6 +135,7 @@ let main args =
             match Usage.blockReason acct with
             | Some reason -> return Results.Json({| error = reason; budget = true |}, statusCode = 429)
             | None ->
+            let body = { body with message = (if isNull body.message then "" else String(body.message.ToCharArray() |> Array.filter (fun ch -> not (Char.IsControl ch) || ch = ' '))).Trim() }
             if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |}
             elif body.message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}

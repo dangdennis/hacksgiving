@@ -14,6 +14,9 @@ trap 'rm -f "$TGZ"' EXIT
 sprite list 2>/dev/null | grep -qw "$NAME" || sprite create --skip-console "$NAME"
 x() { sprite exec -s "$NAME" --no-stdin "$@"; }
 
+echo "==> Checkpoint (restore with: sprite restore <version> -s $NAME)"
+sprite checkpoint create -s "$NAME" --comment "Before deploy $(cd "$ROOT" && git rev-parse --short HEAD)" 2>&1 | grep -E "created|rror" || true
+
 echo "==> Uploading source"
 # tracked and new (non-ignored) files from the working tree
 (cd "$ROOT" && git ls-files -co --exclude-standard -z | tar --null -T - -czf "$TGZ")

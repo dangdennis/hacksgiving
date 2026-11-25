@@ -144,6 +144,12 @@ Every question costs Claude credits, so the public page is rate limited per visi
 
 Remy also remembers only the last 10 exchanges of a conversation.
 
+## Operations
+
+- **Backups:** Remy copies `remy.db` to `data/backups/remy-YYYY-MM-DD.db` once a day while the Sprite is awake, keeping the last 7. `deploy/sprite.sh` also takes a Sprite checkpoint before every deploy (`sprite checkpoint list -s remy`; roll back with `sprite restore <version> -s remy`).
+- **Privacy:** the page explains what's kept (conversations until "Forget me" or 30 idle days, shared replies, usage counts per invite code). Voice recordings are never stored, and logs don't contain questions.
+- **Your Claude API key:** use a dedicated key for Remy in its own workspace in the Claude Console, with a monthly spend limit. That limit is the backstop beneath Remy's own daily budgets.
+
 ## Credits
 
 The recordings are public domain: LibriVox readings of *The Wonderful Wizard of Oz* and *The War of the Worlds*, Franklin D. Roosevelt's fireside chat of 3 September 1939, and NASA's Apollo 11 audio, all from the Internet Archive.

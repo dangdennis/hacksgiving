@@ -27,6 +27,7 @@
   audio { width:100%; margin-top:10px; }
   .divider { align-self:center; color:var(--muted); font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; }
   .memo { color:var(--muted); font-size:.85rem; margin:14px 0 0; } .memo a { color:var(--accent2); }
+  .privacy { margin-top:18px; color:var(--muted); font-size:.85rem; } .privacy summary { cursor:pointer; color:var(--accent2); } .privacy b { color:var(--fg); font-weight:600; }
   .gate { max-width:760px; margin:6px auto 0; color:var(--muted); font-size:.82rem; } .gate a { color:var(--accent2); }
   .share { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; color:var(--muted); }
   .share input[readonly] { flex:1; min-width:0; padding:6px 8px; font-size:.85rem; }
@@ -59,6 +60,13 @@
   <p id="who" class="memo" hidden></p>
   <section id="learning" hidden></section>
   <p style="font-size:.9rem;margin:10px 0 0"><a href="/radio.html" style="color:var(--accent2)">📻 Tune Remy's radio &rarr;</a> &nbsp;·&nbsp; <a href="/stats.html" style="color:var(--accent2)">Library stats &rarr;</a></p>
+  <details class="privacy"><summary>What Remy keeps</summary>
+    <p><b>Your questions and Remy's replies</b>, so it can remember your conversation: until you press "Forget me", or after 30 days without a visit.
+    <b>Shared replies</b>, only when you press Share (your question only if you tick the box).
+    <b>Voice recordings are never stored</b>: they're transcribed on Remy's server and discarded.
+    Your sign-in is a cookie; invite codes are stored only as hashes. Remy counts usage per invite code to keep within its daily budget.
+    Hand tracking on the radio page runs entirely in your browser.</p>
+  </details>
   <footer id="sources"></footer>
 </main>
 <form id="signin" hidden><div>
