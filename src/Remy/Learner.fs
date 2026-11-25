@@ -1,0 +1,266 @@
+/// Remy learns new words. Words Claude wanted but couldn't find go on a wishlist;
+/// every so often a learner agent (Claude with Internet Archive tools) finds
+/// public-domain LibriVox chapters likely to contain the most-wanted words, and
+/// corpus/ingest.py downloads, transcribes and aligns them into the library.
+module Remy.Learner
+
+open System
+open System.Collections.Generic
+open System.Diagnostics
+open System.IO
+open System.Text.Json
+open System.Threading
+open System.Threading.Tasks
+open Anthropic
+open Anthropic.Models.Beta.Messages
+open Remy.Corpus
+
+let private envInt name (fallback: int) =
+    match Environment.GetEnvironmentVariable name with
+    | null | "" -> fallback
+    | s -> match Int32.TryParse s with | true, v when v >= 0 -> v | _ -> fallback
+
+let intervalMinutes = envInt "REMY_LEARN_INTERVAL_MINUTES" 10
+let sectionsPerDay = envInt "REMY_LEARN_SECTIONS_PER_DAY" 12
+let sectionsPerJob = envInt "REMY_LEARN_SECTIONS_PER_JOB" 2
+let libraryMaxHours = envInt "REMY_LIBRARY_MAX_HOURS" 40
+let maxTries = 3
+let python = Environment.GetEnvironmentVariable "REMY_PYTHON" |> Option.ofObj |> Option.defaultValue "python3"
+let ingestScript = Environment.GetEnvironmentVariable "REMY_INGEST" |> Option.ofObj |> Option.defaultValue "corpus/ingest.py"
+
+type WishStatus = Wanted | Learning | Learned | GaveUp
+
+[<CLIMutable>]
+type Wish = { Word: string; mutable Count: int; mutable Tries: int; mutable Status: string; mutable LearnedFrom: string; mutable Updated: DateTime }
+
+type LearnedEvent = { Word: string; Source: string; At: DateTime }
+
+/// The wishlist, persisted as data/wishlist.json.
+type Wishlist(path: string) =
+    let gate = obj ()
+    let items =
+        try
+            if File.Exists path then
+                JsonSerializer.Deserialize<Wish[]>(File.ReadAllText path) |> Array.map (fun w -> w.Word, w) |> dict |> Dictionary
+            else Dictionary()
+        with _ -> Dictionary()
+    let save () =
+        let tmp = path + ".tmp"
+        File.WriteAllText(tmp, JsonSerializer.Serialize(items.Values |> Seq.toArray))
+        File.Move(tmp, path, true)
+
+    member _.Add(words: string list) =
+        lock gate (fun () ->
+            for w in words do
+                if w.Length >= 2 && w.Length <= 20 && w |> Seq.forall (fun c -> Char.IsLetter c || c = '\'') then
+                    match items.TryGetValue w with
+                    | true, x -> x.Count <- x.Count + 1; x.Updated <- DateTime.UtcNow
+                    | _ when items.Count < 2000 ->
+                        items[w] <- { Word = w; Count = 1; Tries = 0; Status = "wanted"; LearnedFrom = null; Updated = DateTime.UtcNow }
+                    | _ -> ()
+            save ())
+
+    /// Most-wanted words still worth trying.
+    member _.Next(n: int) =
+        lock gate (fun () ->
+            items.Values
+            |> Seq.filter (fun w -> w.Status = "wanted" && w.Tries < maxTries)
+            |> Seq.sortByDescending (fun w -> w.Count, w.Updated)
+            |> Seq.truncate n
+            |> Seq.map (fun w -> w.Word)
+            |> List.ofSeq)
+
+    member _.Set(word: string, status: string, ?from: string, ?tried: bool) =
+        lock gate (fun () ->
+            match items.TryGetValue word with
+            | true, w ->
+                w.Status <- status
+                w.Updated <- DateTime.UtcNow
+                if defaultArg tried false then w.Tries <- w.Tries + 1
+                if w.Status = "wanted" && w.Tries >= maxTries then w.Status <- "gave_up"
+                from |> Option.iter (fun f -> w.LearnedFrom <- f)
+            | _ -> ()
+            save ())
+
+    member _.Snapshot() = lock gate (fun () -> items.Values |> Seq.map id |> Seq.toArray)
+
+// ---------- running corpus/ingest.py ----------
+
+let private runIngest (args: string list) (timeout: TimeSpan) : Task<string> =
+    task {
+        // Low CPU priority, so transcription doesn't slow down replies.
+        let psi = ProcessStartInfo("nice", RedirectStandardOutput = true, RedirectStandardError = true)
+        for a in [ "-n"; "10"; python; ingestScript ] @ args do psi.ArgumentList.Add a
+        psi.Environment["WHISPER_THREADS"] <- "6"
+        psi.Environment["ALIGN_THREADS"] <- "6"
+        use p = Process.Start psi
+        use cts = new CancellationTokenSource(timeout)
+        let out = p.StandardOutput.ReadToEndAsync()
+        let err = p.StandardError.ReadToEndAsync()
+        let! timedOut =
+            task {
+                try
+                    do! p.WaitForExitAsync(cts.Token)
+                    return false
+                with :? OperationCanceledException ->
+                    try p.Kill true with _ -> ()
+                    return true
+            }
+        if timedOut then return """{"error": "timed out"}""" else
+        let! o = out
+        let! _ = err
+        let line = o.Trim().Split('\n') |> Array.tryLast |> Option.defaultValue ""
+        return if line.StartsWith "{" || line.StartsWith "[" then line else """{"error": "ingest produced no result"}"""
+    }
+
+// ---------- the learner agent ----------
+
+let private systemPrompt = """You help Remy, a little robot that can only speak by splicing words from public-domain
+LibriVox audiobook recordings, learn new words. You are given target words Remy wanted to say but has no recording of.
+
+Find LibriVox chapters likely to contain the target words, spoken naturally, and add them to Remy's library:
+1. Use what you know of public-domain literature (pre-1930 books): which book, and which chapter, uses each word?
+   For example "turkey" is in A Christmas Carol, Stave 5. Prefer chapters that would contain several targets.
+2. search_librivox for the book, then list_sections to see its chapters and their lengths.
+3. add_section the most promising chapter. Prefer shorter chapters (under 30 minutes) and single-reader recordings.
+   Each add takes a few minutes and reports which targets it contained. You can add at most the number of chapters
+   given in the task. Don't add a chapter you're unsure about just to use the budget.
+Finish with a one-sentence summary of what you did."""
+
+let private tools : BetaToolUnion list =
+    [ BetaTool(
+        Name = "search_librivox",
+        Description = "Search LibriVox audiobooks on the Internet Archive. The query uses archive.org search syntax, e.g. title:(christmas carol) AND creator:(dickens). Returns up to 10 items.",
+        Strict = true,
+        InputSchema = Agent.inputSchema {| query = {| ``type`` = "string" |} |} [| "query" |])
+      BetaTool(
+        Name = "list_sections",
+        Description = "List an audiobook's chapters (mp3 files) with titles and lengths in minutes.",
+        Strict = true,
+        InputSchema = Agent.inputSchema {| item = {| ``type`` = "string"; description = "Item identifier from search_librivox." |} |} [| "item" |])
+      BetaTool(
+        Name = "add_section",
+        Description = "Download, transcribe and align one chapter into Remy's library. Slow (minutes). Reports which target words it contained and how many new words it added.",
+        Strict = true,
+        InputSchema = Agent.inputSchema {| item = {| ``type`` = "string" |}; file = {| ``type`` = "string"; description = "mp3 file name from list_sections." |} |} [| "item"; "file" |]) ]
+    |> List.map BetaToolUnion
+
+type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> unit, wishes: Wishlist) =
+    let mutable addedToday = 0
+    let mutable day = DateTime.UtcNow.Date
+    let mutable current: string list = []
+    let mutable lastRun = DateTime.MinValue
+    let recent = List<LearnedEvent>()
+    let log (s: string) = printfn $"[learner] {s}"
+
+    let libraryHours () = getLib().Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
+
+    let knows (w: string) = not (getLib().Find([| w |], 1).IsEmpty)
+
+    let runJob (targets: string list) (budget: int) =
+        task {
+            let mutable adds = 0
+            let messages = List<BetaMessageParam>()
+            let joined = String.Join(", ", targets)
+            let ask = $"Target words: {joined}. You may add up to {budget} chapter(s)."
+            messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam ask)))
+            let mutable fin = false
+            let mutable step = 0
+            while not fin && step < 16 do
+                step <- step + 1
+                let! resp =
+                    client.Beta.Messages.Create(
+                        MessageCreateParams(
+                            Model = Agent.model, MaxTokens = 16000L,
+                            System = MessageCreateParamsSystem systemPrompt,
+                            Messages = List.ofSeq messages, Tools = tools,
+                            Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
+                            OutputConfig = BetaOutputConfig(Effort = Effort.Medium),
+                            Betas = [ "server-side-fallback-2026-07-01" ],
+                            Fallbacks = BetaFallbacksParam(Default())))
+                match resp.StopReason.Raw() with
+                | "tool_use" ->
+                    messages.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(Agent.toParams resp))))
+                    let results = List<BetaContentBlockParam>()
+                    for b in resp.Content do
+                        match b.TryPickToolUse() with
+                        | true, tu ->
+                            let arg (k: string) = match tu.Input.TryGetValue k with | true, v -> v.GetString() | _ -> ""
+                            let! out =
+                                match tu.Name with
+                                | "search_librivox" -> runIngest [ "search"; arg "query" ] (TimeSpan.FromMinutes 2.0)
+                                | "list_sections" -> runIngest [ "sections"; arg "item" ] (TimeSpan.FromMinutes 2.0)
+                                | "add_section" when adds >= budget ->
+                                    Task.FromResult """{"error": "chapter budget for this job is used up; finish now"}"""
+                                | "add_section" ->
+                                    adds <- adds + 1
+                                    addedToday <- addedToday + 1
+                                    let item, file = arg "item", arg "file"
+                                    log $"adding {item} / {file} for {joined}"
+                                    task {
+                                        let! r = runIngest ([ "add"; item; file ] @ targets) (TimeSpan.FromMinutes 60.0)
+                                        if not (r.Contains "\"error\"") then reload ()
+                                        log $"added: {r.Substring(0, min 300 r.Length)}"
+                                        return r
+                                    }
+                                | other -> Task.FromResult $"{{\"error\": \"unknown tool {other}\"}}"
+                            results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = tu.ID, Content = BetaToolResultBlockParamContent out, IsError = out.StartsWith "{\"error\"")))
+                        | _ -> ()
+                    messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))
+                | "pause_turn" ->
+                    messages.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(Agent.toParams resp))))
+                | other ->
+                    log $"job finished ({other}): {Agent.finalText resp}"
+                    fin <- true
+        }
+
+    member _.Wish(words: string list) =
+        words |> List.filter (fun w -> not (knows w)) |> function [] -> () | ws -> wishes.Add ws
+
+    member _.Status() =
+        let all = wishes.Snapshot()
+        {| learning = current
+           wanted = all |> Array.filter (fun w -> w.Status = "wanted") |> Array.sortByDescending _.Count |> Array.truncate 8 |> Array.map (fun w -> {| word = w.Word; asked = w.Count |})
+           learned = lock recent (fun () -> recent |> Seq.rev |> Seq.truncate 10 |> Seq.map (fun e -> {| word = e.Word; source = e.Source |}) |> Seq.toArray)
+           vocabulary = getLib().VocabularySize
+           recordings = getLib().Sources.Length
+           hours = Math.Round(libraryHours (), 1) |}
+
+    /// Background loop: check every minute, run a job at most every `intervalMinutes`.
+    member this.Run(ct: CancellationToken) : Task =
+        task {
+            log $"every {intervalMinutes} min, up to {sectionsPerDay} chapters/day, library cap {libraryMaxHours} h"
+            while not ct.IsCancellationRequested do
+                try
+                    do! Task.Delay(TimeSpan.FromMinutes 1.0, ct)
+                    if DateTime.UtcNow.Date <> day then day <- DateTime.UtcNow.Date; addedToday <- 0
+                    let due = DateTime.UtcNow - lastRun >= TimeSpan.FromMinutes(float intervalMinutes)
+                    let budget = min sectionsPerJob (sectionsPerDay - addedToday)
+                    if due && budget > 0 && libraryHours () < float libraryMaxHours then
+                        // drop words learned in the meantime
+                        for w in wishes.Next 50 do if knows w then wishes.Set(w, "learned")
+                        match wishes.Next 5 with
+                        | [] -> ()
+                        | targets ->
+                            lastRun <- DateTime.UtcNow
+                            current <- targets
+                            for w in targets do wishes.Set(w, "learning")
+                            let joined = String.Join(", ", targets)
+                            log $"learning {joined}"
+                            try
+                                try
+                                    do! runJob targets budget
+                                with e -> log $"job failed: {e.Message}"
+                            finally
+                                let lib = getLib ()
+                                for w in targets do
+                                    match lib.Find([| w |], 1) with
+                                    | c :: _ ->
+                                        wishes.Set(w, "learned", c.Source.Title)
+                                        lock recent (fun () -> recent.Add { Word = w; Source = c.Source.Title; At = DateTime.UtcNow })
+                                    | [] -> wishes.Set(w, "wanted", tried = true)
+                                current <- []
+                with
+                | :? OperationCanceledException -> ()
+                | e -> log $"loop error: {e.Message}"
+        }

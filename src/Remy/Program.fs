@@ -18,8 +18,14 @@ let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj 
 let main args =
     let dataDir = env "REMY_DATA" (Path.Combine(Directory.GetCurrentDirectory(), "data"))
     let rawDir, wordsDir = Path.Combine(dataDir, "raw"), Path.Combine(dataDir, "words")
-    let lib = Corpus.load rawDir wordsDir
-    printfn $"Loaded {lib.Sources.Length} recordings, {lib.WordCount} words, {lib.VocabularySize} distinct."
+    // The library is swapped for a fresh one whenever Remy learns new recordings.
+    let mutable library = Corpus.load rawDir wordsDir
+    let currentLib () = Volatile.Read &library
+    let reload () =
+        let fresh = Corpus.load rawDir wordsDir
+        Volatile.Write(&library, fresh)
+        printfn $"Reloaded library: {fresh.Sources.Length} recordings, {fresh.VocabularySize} distinct words."
+    printfn $"Loaded {currentLib().Sources.Length} recordings, {currentLib().WordCount} words, {currentLib().VocabularySize} distinct."
 
     // On a Sprite, REMY_ANTHROPIC_BASE_URL points at the Sprites connector gateway,
     // which adds the API key itself; locally, ANTHROPIC_API_KEY is used.
@@ -38,6 +44,8 @@ let main args =
         audio[id] <- mp3
         $"/api/audio/{id}"
 
+    let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist(Path.Combine(dataDir, "wishlist.json")))
+
     let builder = WebApplication.CreateBuilder(args)
     RateLimits.add builder.Services
     let app = builder.Build()
@@ -54,10 +62,14 @@ let main args =
             printfn "Proxy headers: %s; peer: %O" (String.Join(", ", names)) ctx.Connection.RemoteIpAddress
         next.Invoke ctx)) |> ignore
 
-    app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = lib.Sources.Length; words = lib.WordCount |})) |> ignore
+    if env "REMY_LEARN" "on" <> "off" then
+        learner.Run(app.Lifetime.ApplicationStopping) |> ignore
+
+    app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = currentLib().Sources.Length; words = currentLib().WordCount |})) |> ignore
+    app.MapGet("/api/learning", Func<obj>(fun () -> box (learner.Status()))) |> ignore
 
     app.MapGet("/api/sources", Func<obj>(fun () ->
-        lib.Sources |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
+        currentLib().Sources |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
 
     app.MapPost("/api/ask", Func<AskIn, Threading.Tasks.Task<IResult>>(fun body ->
         task {
@@ -70,7 +82,8 @@ let main args =
             do! gate.WaitAsync()
             try
                 try
-                    let! reply = Agent.respond client lib history body.message
+                    let lib = currentLib ()
+                    let! reply = Agent.respond client lib learner.Wish history body.message
                     let mutable audioUrl = null
                     if not reply.Clips.IsEmpty then
                         let! mp3 = Render.render rawDir reply.Clips
@@ -97,7 +110,7 @@ let main args =
             let text = if isNull body.message then "" else body.message
             if text.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep it under {RateLimits.maxMessageChars} characters."; missing = List.empty<string> |} else
-            let parts = lib.Cover text
+            let parts = currentLib().Cover text
             let clips = parts |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
             let missing = parts |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
             if clips.IsEmpty then return Results.BadRequest {| error = "none of those words are in the library"; missing = missing |} else

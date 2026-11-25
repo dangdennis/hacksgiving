@@ -35,7 +35,7 @@ let private schema (o: obj) = JsonSerializer.SerializeToElement o
 
 /// Strict tools need "additionalProperties": false, which InputSchema has no
 /// property for, so build the schema from raw JSON.
-let private inputSchema (props: obj) (required: string[]) =
+let inputSchema (props: obj) (required: string[]) =
     JsonSerializer.Deserialize<InputSchema>(
         JsonSerializer.Serialize {| ``type`` = "object"; properties = props; required = required; additionalProperties = false |})
 
@@ -67,12 +67,15 @@ let outputFormat =
 let private clipJson (lib: Library) (c: Clip) =
     {| id = c.Id; text = c.Text; context = lib.Context c; source = c.Source.Title; seconds = Math.Round(c.End - c.Start, 2) |}
 
-let runTool (lib: Library) (name: string) (input: IReadOnlyDictionary<string, JsonElement>) : string * bool =
+/// `wish` receives words Claude wanted but the library lacks, so Remy can learn them.
+let runTool (lib: Library) (wish: string list -> unit) (name: string) (input: IReadOnlyDictionary<string, JsonElement>) : string * bool =
     try
         match name with
         | "cover_text" ->
+            let cover = lib.Cover(input["text"].GetString())
+            cover |> List.choose (function Choice2Of2 w -> Some w | _ -> None) |> wish
             let parts =
-                lib.Cover(input["text"].GetString())
+                cover
                 |> List.map (function
                     | Choice1Of2 c when c.IsSingleWord -> box {| phrase = c.Text; clip = c.Id; single_word = true |}
                     | Choice1Of2 c -> box {| phrase = c.Text; clip = c.Id |}
@@ -89,7 +92,7 @@ let runTool (lib: Library) (name: string) (input: IReadOnlyDictionary<string, Js
 type Reply = { Intended: string; Clips: Clip list; Note: string option }
 
 /// Echo the assistant turn back unchanged (thinking signatures included).
-let private toParams (msg: BetaMessage) : List<BetaContentBlockParam> =
+let toParams (msg: BetaMessage) : List<BetaContentBlockParam> =
     let out = List<BetaContentBlockParam>()
     for b in msg.Content do
         match b with
@@ -108,7 +111,7 @@ let private toParams (msg: BetaMessage) : List<BetaContentBlockParam> =
         | _ -> ()
     out
 
-let private finalText (msg: BetaMessage) =
+let finalText (msg: BetaMessage) =
     msg.Content
     |> Seq.choose (fun b -> match b.TryPickText() with | true, t -> Some t.Text | _ -> None)
     |> String.concat ""
@@ -124,7 +127,7 @@ let private parseReply (lib: Library) (json: string) =
       Note = if dropped > 0 then Some $"{dropped} invalid clip id(s) dropped" else None }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
-let respond (client: AnthropicClient) (lib: Library) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+let respond (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     task {
         let messages = List<BetaMessageParam>(history)
         messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
@@ -151,7 +154,7 @@ let respond (client: AnthropicClient) (lib: Library) (history: List<BetaMessageP
                 for b in resp.Content do
                     match b.TryPickToolUse() with
                     | true, tu ->
-                        let content, isErr = runTool lib tu.Name tu.Input
+                        let content, isErr = runTool lib wish tu.Name tu.Input
                         results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = tu.ID, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
                     | _ -> ()
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))

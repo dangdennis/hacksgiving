@@ -138,10 +138,13 @@ def align_source(path_json, model, processor):
     print(f"  aligned {aligned}/{len(words)} words", file=sys.stderr, flush=True)
 
 
+def load_model():
+    torch.set_num_threads(int(os.environ.get("ALIGN_THREADS", "0")) or os.cpu_count() or 4)
+    return Wav2Vec2ForCTC.from_pretrained(MODEL).eval(), Wav2Vec2Processor.from_pretrained(MODEL)
+
+
 def main():
-    torch.set_num_threads(os.cpu_count() or 4)
-    processor = Wav2Vec2Processor.from_pretrained(MODEL)
-    model = Wav2Vec2ForCTC.from_pretrained(MODEL).eval()
+    model, processor = load_model()
     only = set(sys.argv[1:])
     for p in sorted(words_dir.glob("*.json")):
         if only and p.stem not in only:

@@ -32,6 +32,10 @@
   button { padding:12px 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
   button:disabled { opacity:.5; cursor:wait; }
   footer { margin-top:28px; color:var(--muted); font-size:.85rem; }
+  #learning { margin-top:24px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.92rem; color:var(--muted); }
+  #learning b { color:var(--fg); font-weight:600; }
+  #learning .row { margin:2px 0; }
+  .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:blink .8s infinite alternate; }
 </style>
 </head>
 <body>
@@ -41,6 +45,7 @@
     <div><h1>Remy</h1><p class="sub">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches. Ask me anything.</p></div>
   </header>
   <div id="log"></div>
+  <section id="learning" hidden></section>
   <footer id="sources"></footer>
 </main>
 <form id="f"><div>
@@ -81,6 +86,24 @@
     } catch (err) { box.textContent = 'Static only: ' + err.message; box.classList.add('err'); }
     $('b').disabled = false; $('q').focus(); box.scrollIntoView({ block: 'end' });
   });
+
+  async function refreshLearning() {
+    try {
+      const r = await fetch('/api/learning'); if (!r.ok) return;
+      const d = await r.json(), box = $('learning');
+      box.textContent = '';
+      const row = (label, text, pulse) => {
+        const p = el('div', 'row'); if (pulse) p.appendChild(el('span', 'pulse'));
+        p.append(label + ' '); p.appendChild(el('b', null, text)); box.appendChild(p);
+      };
+      row('Vocabulary:', `${d.vocabulary.toLocaleString()} words from ${d.recordings} recordings (${d.hours} h)`);
+      if (d.learning.length) row('Learning now:', d.learning.join(', '), true);
+      else if (d.wanted.length) row('Wants to learn:', d.wanted.map(w => w.word).join(', '));
+      if (d.learned.length) row('Recently learned:', d.learned.map(l => `${l.word} (${l.source.replace(/ \(LibriVox\)$/, '')})`).join(' · '));
+      box.hidden = false;
+    } catch {}
+  }
+  refreshLearning(); setInterval(refreshLearning, 30000);
 
   fetch('/api/sources').then(r => r.json()).then(list => {
     const f = $('sources'); f.append('Voices from: ');

@@ -4,7 +4,8 @@
 #
 # Layout on the Sprite:
 #   ~/remy/src    source tree (replaced on every deploy)
-#   ~/remy/data   clip library: raw/*.mp3, words/*.json, words/*.energy (kept between deploys)
+#   ~/remy/data   clip library: raw/*.mp3, words/*.json, words/*.energy, plus chapters Remy
+#                 learned (learned.json) and the wishlist (wishlist.json); kept between deploys
 #   ~/remy/venv   Python env for Whisper
 #   ~/remy/app    published F# binary
 set -euo pipefail
@@ -42,7 +43,7 @@ echo "==> Service"
 # Remember the connector URL so later deploys without it keep using it.
 if [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ]; then echo "$REMY_ANTHROPIC_BASE_URL" > "$R/anthropic-base-url"
 elif [ -f "$R/anthropic-base-url" ]; then REMY_ANTHROPIC_BASE_URL=$(cat "$R/anthropic-base-url"); fi
-ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"
+ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1,REMY_PYTHON=$R/venv/bin/python,REMY_INGEST=$SRC/corpus/ingest.py"
 [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
 sprite-env services delete remy >/dev/null 2>&1 || true
 sprite-env services create remy --cmd "$R/app/Remy" --dir "$R/app" --env "$ENV" --http-port 8080 --no-stream >/dev/null
