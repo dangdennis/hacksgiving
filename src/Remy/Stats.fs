@@ -30,8 +30,7 @@ let record (reply: Agent.Reply) (seconds: float) =
               "$sec", box (Math.Round(seconds, 1)) ]
     with e -> eprintfn $"stats: could not record reply: {e.Message}"
 
-/// The frequency list comes from web text; keep these off the public page.
-let private notForDisplay = set [ "shit"; "fuck"; "fucking"; "damn"; "hell"; "ass"; "sex"; "porn"; "bitch"; "crap" ]
+let private notForDisplay = Learner.notToLearn
 
 let private avgOrNull (v: obj) = if v = box DBNull.Value || isNull v then null else box (Math.Round(Convert.ToDouble v, 2))
 

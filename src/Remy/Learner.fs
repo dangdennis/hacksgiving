@@ -37,6 +37,9 @@ let minNewWords = envInt "REMY_MIN_NEW_WORDS" 25
 let proactivePerDay = envInt "REMY_PROACTIVE_PER_DAY" 6
 let diminishingWindow = 3
 
+/// The frequency list comes from web text: never go looking for these, or show them.
+let notToLearn = set [ "shit"; "fuck"; "fucking"; "fucked"; "damn"; "hell"; "ass"; "sex"; "sexy"; "porn"; "bitch"; "crap"; "dick"; "pussy" ]
+
 /// Of the `n` most common English words (common_words table), how many Remy can
 /// say, and which it can't (most common first).
 let coverage (lib: Library) (n: int) =
@@ -269,7 +272,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
         let failed =
             Db.query con "SELECT word FROM proactive_tries WHERE tries >= $max" [ "$max", box maxTries ] (fun r -> r.GetString 0)
             |> set
-        missing |> List.filter (failed.Contains >> not) |> List.truncate 12
+        missing |> List.filter (fun w -> not (failed.Contains w) && not (notToLearn.Contains w)) |> List.truncate 12
 
     let afterProactive (targets: string list) =
         let lib = getLib ()
