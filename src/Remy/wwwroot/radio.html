@@ -266,6 +266,7 @@ function makeAudio() {
 
 // ---------- what's on air: captions follow the broadcast ----------
 let calling = null;   // { el, info } while a call-in answer plays
+let lastLine = null;
 setInterval(() => {
   const n = nearest(), box = $('onair');
   const tuned = n && n.d < WIDTH ? n.id : null;
@@ -282,6 +283,8 @@ setInterval(() => {
     : info ? '…' : making ? 'Remy FM is preparing this programme. It will be on air in a few minutes; the greeting plays meanwhile.' : 'Nothing on air yet.';
   $('about').textContent = line?.about ? `The story: ${line.about}` : '';
   for (const [k, el] of Object.entries(hostEls)) el.classList.toggle('speaking', !!line && line.speaker === k);
+  // each host's robot takes on its line's mood (TypeSafe AI), and keeps it until its next line
+  if (line && line !== lastLine) { lastLine = line; if (line.mood) robots[line.speaker]?.setMood(line.mood); }
 }, 250);
 
 // ---------- the show: two robots, and calling in ----------
@@ -320,13 +323,37 @@ function followShow() {
   }
 }
 
+// Follow the work on the server (GET /api/progress/<id>) until stop() is called or it's done.
+function newProgressId() { try { return crypto.randomUUID(); } catch { return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''); } }
+function follow(id, onLine) {
+  let since = 0, stopped = false;
+  (async () => {
+    while (!stopped) {
+      await new Promise(r => setTimeout(r, 700));
+      if (stopped) break;
+      try {
+        const r = await fetch(`/api/progress/${id}?since=${since}`);
+        if (!r.ok) continue;
+        const d = await r.json();
+        for (const line of d.lines) onLine(line);
+        since += d.lines.length;
+        if (d.done) break;
+      } catch {}
+    }
+  })();
+  return () => { stopped = true; };
+}
+
 $('call').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('callText').value.trim(), note = $('callNote'), btn = $('callBtn');
   if (!text || calling) return;
-  btn.disabled = true; note.textContent = 'Ringing the studio… the hosts are finding their words (about half a minute).';
+  btn.disabled = true; note.textContent = 'Ringing the studio…';
+  const progressId = newProgressId();
+  const stop = follow(progressId, (line) => { note.textContent = line + ' …'; });
   try {
-    const r = await fetch('/api/show/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text }) });
+    const r = await fetch('/api/show/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, progress_id: progressId }) });
+    stop();
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) { note.innerHTML = 'Calling in needs an invite code: <a href="/">sign in on the main page</a>, then come back.'; return; }
     if (!r.ok) { note.textContent = d.error || 'The line crackled and dropped. Try again.'; return; }
@@ -334,13 +361,15 @@ $('call').addEventListener('submit', async (e) => {
     if (audio.ctx.state !== 'running') await audio.ctx.resume();
     const el = new Audio(d.audio);
     calling = { el, info: { lines: d.lines, timeline: d.timeline } };
-    note.textContent = `You said: “${text}”`;
+    note.textContent = d.screened
+      ? `TypeSafe AI screened that call (${d.screened}), so the hosts are changing the subject. Try another!`
+      : `You said: “${text}”`;
     $('callText').value = '';
     audio.tune(); followShow();
     el.addEventListener('ended', () => { calling = null; audio.tune(); followShow(); }, { once: true });
     await el.play().catch(() => { calling = null; audio.tune(); });
   } catch { note.textContent = 'The line crackled and dropped. Try again.'; }
-  finally { btn.disabled = false; }
+  finally { stop(); btn.disabled = false; }
 });
 // speak instead of typing: recorded in the browser, transcribed by Whisper on the Sprite
 (() => {

@@ -11,13 +11,14 @@ open Anthropic.Models.Beta.Messages
 open Remy.Corpus
 
 [<CLIMutable>]
-type AskIn = { message: string; session_id: string }
+/// progress_id: a random id the page picks, to follow the work at /api/progress/<id>.
+type AskIn = { message: string; session_id: string; progress_id: string }
 
 [<CLIMutable>]
 type SignInIn = { code: string }
 
 [<CLIMutable>]
-type CallIn = { message: string }
+type CallIn = { message: string; progress_id: string }
 
 [<CLIMutable>]
 type ShareIn = { reply_id: string; include_question: bool }
@@ -216,15 +217,19 @@ let main args =
                     let lib = currentLib ()
                     let clock = Diagnostics.Stopwatch.StartNew()
                     let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws)
-                    let! reply = Agent.respond client lib wish embedQuery (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
+                    let progress = Progress.start acct.Id body.progress_id
+                    let! reply = Agent.respond progress client lib wish embedQuery (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
                     let mutable mood = Mood.neutral
                     if not reply.Clips.IsEmpty then
                         // TypeSafe AI decides Remy's mood: it shapes the gestures and the robot's face
+                        progress "TypeSafe AI is choosing Remy's mood…"
                         let! m = Mood.decide body.message reply.Intended
                         mood <- m
+                        if m.by = "typesafe" then progress $"Feeling {m.mood}"
+                        progress "Splicing the clips with robot sounds…"
                         let moodJson = Text.Json.JsonSerializer.Serialize m
                         let! mp3, tl = Render.render rawDir reply.Clips (Some (m.warm, m.digital))
                         timeline <- tl
@@ -246,8 +251,17 @@ let main args =
                     eprintfn $"Claude API error: {e.Message}"
                     return Results.Json({| error = "Claude API error." |}, statusCode = 502)
             finally
+                Progress.finish body.progress_id
                 gate.Release() |> ignore
         })).RequireRateLimiting("ask") |> ignore
+
+    app.MapGet("/api/progress/{id}", Func<string, int, HttpContext, IResult>(fun id since ctx ->
+        match Auth.account ctx with
+        | None -> needSignIn ()
+        | Some acct ->
+            match Progress.read acct.Id id since with
+            | Some (lines, isDone) -> Results.Ok {| lines = lines; ``done`` = isDone |}
+            | None -> Results.NotFound())) |> ignore
 
     // "Repeat after me": splice the given text directly, no Claude involved.
     app.MapPost("/api/say", Func<AskIn, Threading.Tasks.Task<IResult>>(fun body ->
@@ -325,18 +339,23 @@ let main args =
             elif message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep it under {RateLimits.maxMessageChars} characters." |}
             else
+            let progress = Progress.start acct.Id body.progress_id
             try
-                match! radio.CallIn(acct.Id, message) with
-                | None -> return Results.Json({| error = "The line crackled and dropped. Try calling again." |}, statusCode = 502)
-                | Some (lines, timeline, mp3) ->
-                    let id = store { Question = Some message; Caption = (lines |> List.map (fun l -> $"{l.name}: {l.caption}") |> String.concat " "); Clips = []; Mp3 = mp3; Timeline = timeline; Mood = "" }
-                    return Results.Ok {| lines = lines; timeline = timeline; audio = $"/api/audio/{id}" |}
-            with
-            | :? Anthropic.Exceptions.AnthropicRateLimitException ->
-                return Results.Json({| error = "Rate limited by the Claude API; try again shortly." |}, statusCode = 429)
-            | :? Anthropic.Exceptions.AnthropicApiException as e ->
-                eprintfn $"Claude API error: {e.Message}"
-                return Results.Json({| error = "Claude API error." |}, statusCode = 502)
+                try
+                    match! radio.CallIn(acct.Id, message, progress) with
+                    | None -> return Results.Json({| error = "The line crackled and dropped. Try calling again." |}, statusCode = 502)
+                    | Some c ->
+                        let id = store { Question = Some message; Caption = (c.Lines |> List.map (fun l -> $"{l.name}: {l.caption}") |> String.concat " "); Clips = []; Mp3 = c.Mp3; Timeline = c.Timeline; Mood = "" }
+                        return Results.Ok {| lines = c.Lines; timeline = c.Timeline; audio = $"/api/audio/{id}"
+                                             screened = Option.toObj c.Screened; lead = Option.toObj c.Lead |}
+                with
+                | :? Anthropic.Exceptions.AnthropicRateLimitException ->
+                    return Results.Json({| error = "Rate limited by the Claude API; try again shortly." |}, statusCode = 429)
+                | :? Anthropic.Exceptions.AnthropicApiException as e ->
+                    eprintfn $"Claude API error: {e.Message}"
+                    return Results.Json({| error = "Claude API error." |}, statusCode = 502)
+            finally
+                Progress.finish body.progress_id
         })).RequireRateLimiting("ask") |> ignore
     app.MapGet("/api/station/{id}", Func<string, IResult>(fun id ->
         match currentLib().Sources |> Array.tryFind (fun s -> s.Id = id) with

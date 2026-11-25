@@ -94,12 +94,21 @@ let private clipJson (lib: Library) (c: Clip) =
     {| id = c.Id; text = c.Text; context = lib.Context c; source = c.Source.Title; seconds = Math.Round(c.End - c.Start, 2) |}
 
 /// `wish` receives words Claude wanted but the library lacks, so Remy can learn them.
-let runTool (lib: Library) (wish: string list -> unit) (name: string) (input: IReadOnlyDictionary<string, JsonElement>) : string * bool =
+/// "A Christmas Carol" rather than its full chapter title, for progress lines.
+let private shortTitle (title: string) = (title.Split([| ','; ':'; '(' |], 2)[0]).Trim()
+
+/// `note` receives a one-line summary of what the tool found, for the progress display.
+let runTool (lib: Library) (wish: string list -> unit) (note: string -> unit) (name: string) (input: IReadOnlyDictionary<string, JsonElement>) : string * bool =
     try
         match name with
         | "cover_text" ->
             let cover = lib.Cover(input["text"].GetString())
-            cover |> List.choose (function Choice2Of2 w -> Some w | _ -> None) |> wish
+            let missing = cover |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
+            missing |> wish
+            let clipCount = cover |> List.filter (function Choice1Of2 _ -> true | _ -> false) |> List.length
+            note (match missing with
+                  | [] -> $"Every word is on tape, in {clipCount} clips"
+                  | ws -> $"""Not on any tape: {ws |> List.truncate 4 |> String.concat ", "}""")
             let parts =
                 cover
                 |> List.map (function
@@ -110,14 +119,18 @@ let runTool (lib: Library) (wish: string list -> unit) (name: string) (input: IR
         | "find_phrase" ->
             let toks = tokenize (input["phrase"].GetString())
             match lib.Find(toks, 8) with
-            | [] -> "No recording of that exact phrase. Try cover_text or a different wording.", false
-            | hits -> JsonSerializer.Serialize(hits |> List.map (clipJson lib)), false
+            | [] ->
+                note "No recording of that exact phrase"
+                "No recording of that exact phrase. Try cover_text or a different wording.", false
+            | hits ->
+                note $"Found {hits.Length} recording(s), e.g. in {shortTitle hits.Head.Source.Title}"
+                JsonSerializer.Serialize(hits |> List.map (clipJson lib)), false
         | _ -> $"Unknown tool {name}", true
     with e -> $"Error: {e.Message}", true
 
 /// How hard Claude worked for a reply (for the stats panel).
 /// find_meaning: embed the query (speech service, /embed) and search phrase vectors.
-let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] option>) (input: IReadOnlyDictionary<string, JsonElement>) : Task<string * bool> =
+let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] option>) (note: string -> unit) (input: IReadOnlyDictionary<string, JsonElement>) : Task<string * bool> =
     task {
         let meaning = match input.TryGetValue "meaning" with | true, v -> v.GetString() | _ -> ""
         if String.IsNullOrWhiteSpace meaning then return "Say what you want to express.", true
@@ -130,6 +143,9 @@ let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] opt
                 lib.Meaning(q, 8)
                 |> List.map (fun (c, score) ->
                     {| clip = c.Id; text = c.Text; similarity = Math.Round(float score, 2); context = lib.Context c; source = c.Source.Title |})
+            match hits with
+            | h :: _ -> note $"Closest: {Progress.quote h.text} ({shortTitle h.source})"
+            | [] -> ()
             return JsonSerializer.Serialize hits, false
     }
 
@@ -176,7 +192,8 @@ let private parseReply (lib: Library) (json: string) =
       Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
-let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+/// `progress` receives what Remy is doing, step by step, for the page to show while it waits.
+let respondWith (system: string) (steps: int) (progress: string -> unit) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     // count rewording attempts and missing words, then pass them on to the wishlist
     let coverCalls = ref 0
     let missingFirst = ref None
@@ -191,6 +208,7 @@ let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Li
         messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
         let mutable result = None
         let mutable step = 0
+        progress "Deciding what to say…"
         while result.IsNone && step < steps do
             step <- step + 1
             let p =
@@ -215,9 +233,15 @@ let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Li
                 for b in resp.Content do
                     match b.TryPickToolUse() with
                     | true, tu ->
+                        let arg (k: string) = match tu.Input.TryGetValue k with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> ""
+                        match tu.Name with
+                        | "cover_text" -> progress $"""Wants to say {Progress.quote (arg "text")}: checking the tapes"""
+                        | "find_meaning" -> progress $"""Searching for anything that means {Progress.quote (arg "meaning")}"""
+                        | "find_phrase" -> progress $"""Looking for every recording of {Progress.quote (arg "phrase")}"""
+                        | _ -> ()
                         let! content, isErr =
-                            if tu.Name = "find_meaning" then findMeaning lib embedQuery tu.Input
-                            else Task.FromResult(runTool lib wish tu.Name tu.Input)
+                            if tu.Name = "find_meaning" then findMeaning lib embedQuery progress tu.Input
+                            else Task.FromResult(runTool lib wish progress tu.Name tu.Input)
                         results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = tu.ID, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
                     | _ -> ()
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))
@@ -225,6 +249,7 @@ let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Li
                 result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Note = Some "refusal"; Effort = noEffort }
             | "end_turn" ->
                 let reply = parseReply lib (finalText resp)
+                progress $"Picked {reply.Clips.Length} clips from {reply.Clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
                 // Keep only plain text in long-term history.
                 history.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
                 history.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(finalText resp))))
@@ -237,8 +262,8 @@ let respondWith (system: string) (steps: int) (client: AnthropicClient) (lib: Li
         return { reply with Effort = { Steps = step; CoverCalls = coverCalls.Value; MissingFirst = missingFirst.Value; MissingTotal = missing.Count } }
     }
 
-let respond client lib wish embedQuery onUsage history question =
-    respondWith systemPrompt maxSteps client lib wish embedQuery onUsage history question
+let respond progress client lib wish embedQuery onUsage history question =
+    respondWith systemPrompt maxSteps progress client lib wish embedQuery onUsage history question
 
 /// A JSON Schema object for structured outputs, from an anonymous record.
 let jsonSchema (o: obj) =
