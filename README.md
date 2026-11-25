@@ -26,17 +26,17 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 
 ### Remy learns new words
 
-When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). Every 10 minutes, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
+When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). As soon as that happens, while the visitor's request is keeping the Sprite awake, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
 
 - `search_librivox` searches LibriVox audiobooks on the Internet Archive.
 - `list_sections` lists a book's chapters and their lengths.
 - `add_section` downloads one chapter, transcribes and aligns it, and reports which wanted words it contained.
 
-Only items in the Internet Archive's `librivoxaudio` collection are accepted, because LibriVox releases all its recordings into the public domain. New chapters go live without a restart. Words not found after 3 attempts are given up on. The page shows what Remy is learning and has learned (`GET /api/learning`).
+Only items in the Internet Archive's `librivoxaudio` collection are accepted, because LibriVox releases all its recordings into the public domain. New chapters go live without a restart. Words not found after 3 attempts are given up on. A Sprite pauses when nobody is connected, which would freeze transcription mid-chapter, so each job holds a Sprite task (the Sprite's local API, `/v1/tasks`) that keeps it awake until the job ends (`src/Remy/Sprite.fs`). The page shows what Remy is learning and has learned (`GET /api/learning`).
 
 | Variable | Default | What it limits |
 |---|---|---|
-| `REMY_LEARN_INTERVAL_MINUTES` | 10 | Time between learning jobs |
+| `REMY_LEARN_INTERVAL_MINUTES` | 2 | Minimum time between learning jobs |
 | `REMY_LEARN_SECTIONS_PER_JOB` | 2 | Chapters added per job |
 | `REMY_LEARN_SECTIONS_PER_DAY` | 12 | Chapters added per day |
 | `REMY_LEARN_MAX_SECTION_MINUTES` | 35 | Length of one chapter |

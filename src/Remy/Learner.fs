@@ -20,7 +20,7 @@ let private envInt name (fallback: int) =
     | null | "" -> fallback
     | s -> match Int32.TryParse s with | true, v when v >= 0 -> v | _ -> fallback
 
-let intervalMinutes = envInt "REMY_LEARN_INTERVAL_MINUTES" 10
+let intervalMinutes = envInt "REMY_LEARN_INTERVAL_MINUTES" 2
 let sectionsPerDay = envInt "REMY_LEARN_SECTIONS_PER_DAY" 12
 let sectionsPerJob = envInt "REMY_LEARN_SECTIONS_PER_JOB" 2
 let libraryMaxHours = envInt "REMY_LIBRARY_MAX_HOURS" 40
@@ -144,6 +144,9 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
     let mutable day = DateTime.UtcNow.Date
     let mutable current: string list = []
     let mutable lastRun = DateTime.MinValue
+    // Set when a visitor's question adds wishes: the Sprite is awake right then
+    // (it sleeps when nobody is connected, freezing timers), so start promptly.
+    let nudge = new SemaphoreSlim(0)
     let log (s: string) = printfn $"[learner] {s}"
 
     let libraryHours () = getLib().Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
@@ -208,7 +211,11 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
         }
 
     member _.Wish(words: string list) =
-        words |> List.filter (fun w -> not (knows w)) |> function [] -> () | ws -> wishes.Add ws
+        match words |> List.filter (fun w -> not (knows w)) with
+        | [] -> ()
+        | ws ->
+            wishes.Add ws
+            if nudge.CurrentCount = 0 then nudge.Release() |> ignore
 
     member _.Status() =
         {| learning = current
@@ -218,13 +225,16 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
            recordings = getLib().Sources.Length
            hours = Math.Round(libraryHours (), 1) |}
 
-    /// Background loop: check every minute, run a job at most every `intervalMinutes`.
+    /// Background loop: wake on new wishes or every minute (while the Sprite is
+    /// awake), run a job at most every `intervalMinutes`.
     member this.Run(ct: CancellationToken) : Task =
         task {
             log $"every {intervalMinutes} min, up to {sectionsPerDay} chapters/day, library cap {libraryMaxHours} h"
             while not ct.IsCancellationRequested do
                 try
-                    do! Task.Delay(TimeSpan.FromMinutes 1.0, ct)
+                    let! nudged = nudge.WaitAsync(TimeSpan.FromMinutes 1.0, ct)
+                    // let the reply that raised the wishes finish adding them first
+                    if nudged then do! Task.Delay(TimeSpan.FromSeconds 5.0, ct)
                     if DateTime.UtcNow.Date <> day then day <- DateTime.UtcNow.Date; addedToday <- 0
                     let due = DateTime.UtcNow - lastRun >= TimeSpan.FromMinutes(float intervalMinutes)
                     let budget = min sectionsPerJob (sectionsPerDay - addedToday)
