@@ -17,25 +17,25 @@ type Turn = { Turn: int; Question: string; Caption: string; ClipIds: string list
 
 let keepTurns = 10
 
-let recall (sid: string) : Turn list =
+let recall (accountId: int64) (sid: string) : Turn list =
     use con = Db.openConn ()
     Db.query con
-        "SELECT turn, question, caption, clips FROM conversations WHERE session_id = $s ORDER BY turn DESC LIMIT $n"
-        [ "$s", box sid; "$n", box keepTurns ]
+        "SELECT turn, question, caption, clips FROM conversations WHERE session_id = $s AND account_id = $a ORDER BY turn DESC LIMIT $n"
+        [ "$s", box sid; "$a", box accountId; "$n", box keepTurns ]
         (fun r -> { Turn = r.GetInt32 0; Question = r.GetString 1; Caption = r.GetString 2
                     ClipIds = JsonSerializer.Deserialize<string list>(r.GetString 3) })
     |> List.rev
 
-let remember (sid: string) (question: string) (caption: string) (clipIds: string list) =
+let remember (accountId: int64) (sid: string) (question: string) (caption: string) (clipIds: string list) =
     use con = Db.openConn ()
     Db.exec con
-        """INSERT INTO conversations(session_id, turn, question, caption, clips)
-           VALUES ($s, (SELECT coalesce(max(turn), 0) + 1 FROM conversations WHERE session_id = $s), $q, $c, $cl)"""
-        [ "$s", box sid; "$q", box question; "$c", box caption; "$cl", box (JsonSerializer.Serialize clipIds) ]
+        """INSERT INTO conversations(session_id, account_id, turn, question, caption, clips)
+           VALUES ($s, $a, (SELECT coalesce(max(turn), 0) + 1 FROM conversations WHERE session_id = $s), $q, $c, $cl)"""
+        [ "$s", box sid; "$a", box accountId; "$q", box question; "$c", box caption; "$cl", box (JsonSerializer.Serialize clipIds) ]
 
-let forget (sid: string) =
+let forget (accountId: int64) (sid: string) =
     use con = Db.openConn ()
-    Db.exec con "DELETE FROM conversations WHERE session_id = $s" [ "$s", box sid ]
+    Db.exec con "DELETE FROM conversations WHERE session_id = $s AND account_id = $a" [ "$s", box sid; "$a", box accountId ]
 
 /// Delete conversations nobody has continued for 30 days.
 let purge () =

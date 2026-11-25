@@ -17,6 +17,7 @@
     <Compile Include="Stats.fs" />
     <Compile Include="Share.fs" />
     <Compile Include="Memory.fs" />
+    <Compile Include="Auth.fs" />
     <Compile Include="RateLimits.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

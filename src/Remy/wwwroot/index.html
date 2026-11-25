@@ -9,7 +9,7 @@
   @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
-  main { max-width:760px; margin:0 auto; padding:24px 16px 120px; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 180px; }
   header { display:flex; align-items:center; gap:16px; margin-bottom:20px; }
   .face { width:72px; height:72px; border-radius:18px; background:var(--card); border:2px solid var(--line); display:grid; place-items:center; position:relative; flex:none; }
   .eyes { display:flex; gap:12px; } .eye { width:14px; height:14px; border-radius:50%; background:var(--accent2); transition:transform .1s; }
@@ -27,6 +27,7 @@
   audio { width:100%; margin-top:10px; }
   .divider { align-self:center; color:var(--muted); font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; }
   .memo { color:var(--muted); font-size:.85rem; margin:14px 0 0; } .memo a { color:var(--accent2); }
+  .gate { max-width:760px; margin:6px auto 0; color:var(--muted); font-size:.82rem; } .gate a { color:var(--accent2); }
   .share { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; color:var(--muted); }
   .share input[readonly] { flex:1; min-width:0; padding:6px 8px; font-size:.85rem; }
   .share a { color:var(--accent2); }
@@ -55,11 +56,16 @@
   </header>
   <div id="log"></div>
   <p id="memory" class="memo" hidden>Remy remembers your conversation on this device. <a href="#" id="forget">Forget me</a></p>
+  <p id="who" class="memo" hidden></p>
   <section id="learning" hidden></section>
   <p style="font-size:.9rem;margin:10px 0 0"><a href="/radio.html" style="color:var(--accent2)">📻 Tune Remy's radio &rarr;</a> &nbsp;·&nbsp; <a href="/stats.html" style="color:var(--accent2)">Library stats &rarr;</a></p>
   <footer id="sources"></footer>
 </main>
-<form id="f"><div>
+<form id="signin" hidden><div>
+  <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
+  <button id="sb">Sign in</button>
+</div><p class="gate">Remy runs on a real Claude API key, so asking needs an invite code. Shared replies, the <a href="/radio.html">radio</a> and <a href="/stats.html">stats</a> are open to everyone.</p></form>
+<form id="f" hidden><div>
   <input id="q" autocomplete="off" placeholder="Ask Remy…" required>
   <button type="button" id="mic" class="mic" title="Speak your question (click to start, click again to stop)" aria-label="Speak your question" hidden>🎙</button>
   <button id="b">Ask</button>
@@ -153,6 +159,7 @@
     try {
       const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: sid }) });
       const data = await r.json();
+      if (r.status === 401) { refreshMe(); }
       if (!r.ok) throw new Error(data.error || r.statusText);
       sid = data.session_id; store.set(sid); showReply(box, data); showMemory();
       try { if (data.audio) sessionStorage.setItem('remy-last-audio', data.audio); } catch {}
@@ -212,7 +219,29 @@
   })();
 
   $('forget').addEventListener('click', (e) => { e.preventDefault(); forgetMe(); });
-  loadHistory(); showMemory();
+  // Sign-in: asking spends Claude credits, so it needs an invite code.
+  let me = { signed_in: false };
+  async function refreshMe() {
+    try { me = await (await fetch('/api/me')).json(); } catch { me = { signed_in: false }; }
+    $('signin').hidden = me.signed_in; $('f').hidden = !me.signed_in;
+    const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
+    if (me.signed_in) {
+      who.append(`Signed in (${me.label}). `);
+      const out = el('a', null, 'Sign out'); out.href = '#'; who.append(out);
+      out.addEventListener('click', async (e) => { e.preventDefault(); await fetch('/api/signout', { method: 'POST' }); location.reload(); });
+      loadHistory(); showMemory();
+    } else { $('memory').hidden = true; }
+  }
+  $('signin').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('sb').disabled = true;
+    try {
+      const r = await fetch('/api/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value }) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
+      $('code').value = ''; await refreshMe(); $('q').focus();
+    } catch (err) { log.appendChild(el('div', 'note', err.message)); }
+    $('sb').disabled = false;
+  });
+  refreshMe();
 
   fetch('/api/sources').then(r => r.json()).then(list => {
     const f = $('sources'); f.append('Voices from: ');

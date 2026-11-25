@@ -104,6 +104,21 @@ The Sprite remembers the URL (in `~/remy/anthropic-base-url`), so later deploys 
 
 To work on the code inside the Sprite instead, open a shell with `sprite console -s remy`. The source is in `~/remy/src`, and you can re-run `bash ~/remy/src/deploy/build-on-sprite.sh` there.
 
+## Sign-in (invite codes)
+
+Asking Remy spends Claude credits, so it needs an invite code. Each code is an account with a label and its own daily budget. Only a SHA-256 of the code is stored (`accounts` table). Signing in gives a 30-day session: a random token in an HttpOnly, SameSite=Lax, Secure cookie, stored as a hash (`sessions` table). Asking, voice input and conversation history need sign-in; memory and rate limits are per account. Shared replies, the radio, the stats page and "repeat after me" stay public. Sign-in attempts are limited to 10 per 15 minutes per IP.
+
+Manage codes on the Sprite:
+
+```sh
+sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py create "Hacksgiving judges"
+sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py list
+sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py revoke <id>
+sprite exec -s remy -- ~/remy/venv/bin/python ~/remy/src/deploy/invites.py budget <id> <USD|default>
+```
+
+A new code is printed once; copy it then.
+
 ## Limits
 
 Every question costs Claude credits, so the public page is rate limited per visitor (by the client IP the Sprite proxy reports). Override any limit with an environment variable on the service:

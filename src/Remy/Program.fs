@@ -14,6 +14,9 @@ open Remy.Corpus
 type AskIn = { message: string; session_id: string }
 
 [<CLIMutable>]
+type SignInIn = { code: string }
+
+[<CLIMutable>]
 type ShareIn = { reply_id: string; include_question: bool }
 
 /// A reply kept briefly in memory so the visitor can choose to share it.
@@ -88,8 +91,25 @@ let main args =
     app.MapGet("/api/sources", Func<obj>(fun () ->
         currentLib().Sources |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
 
-    app.MapPost("/api/ask", Func<AskIn, Threading.Tasks.Task<IResult>>(fun body ->
+    // ---- sign-in (invite codes) ----
+    let needSignIn () = Results.Json({| error = "Sign in with your invite code first."; signin = true |}, statusCode = 401)
+    app.MapPost("/api/signin", Func<SignInIn, HttpContext, IResult>(fun body ctx ->
+        match Auth.signIn body.code with
+        | Some (acct, token) ->
+            Auth.setCookie ctx token
+            Results.Ok {| signed_in = true; label = acct.Label |}
+        | None -> Results.Json({| error = "That invite code didn't work." |}, statusCode = 401))).RequireRateLimiting("signin") |> ignore
+    app.MapPost("/api/signout", Func<HttpContext, IResult>(fun ctx -> Auth.signOut ctx; Results.Ok {| signed_in = false |})) |> ignore
+    app.MapGet("/api/me", Func<HttpContext, obj>(fun ctx ->
+        match Auth.account ctx with
+        | Some a -> box {| signed_in = true; label = a.Label |}
+        | None -> box {| signed_in = false |})) |> ignore
+
+    app.MapPost("/api/ask", Func<AskIn, HttpContext, Threading.Tasks.Task<IResult>>(fun body ctx ->
         task {
+            match Auth.account ctx with
+            | None -> return needSignIn ()
+            | Some acct ->
             if String.IsNullOrWhiteSpace body.message then return Results.BadRequest {| error = "empty message" |}
             elif body.message.Length > RateLimits.maxMessageChars then
                 return Results.BadRequest {| error = $"Please keep questions under {RateLimits.maxMessageChars} characters." |}
@@ -97,7 +117,7 @@ let main args =
             let sid = if Memory.validSession body.session_id then body.session_id else Guid.NewGuid().ToString("N")
             if sessions.Count > 2000 then sessions.Clear() // memory is in remy.db; this is only a cache
             // a returning visitor's history comes back from remy.db
-            let history, gate = sessions.GetOrAdd(sid, fun _ -> Memory.toHistory (Memory.recall sid), new SemaphoreSlim(1))
+            let history, gate = sessions.GetOrAdd($"{acct.Id}:{sid}", fun _ -> Memory.toHistory (Memory.recall acct.Id sid), new SemaphoreSlim(1))
             do! gate.WaitAsync()
             try
                 try
@@ -109,7 +129,7 @@ let main args =
                     if not reply.Clips.IsEmpty then
                         let! mp3 = Render.render rawDir reply.Clips
                         replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3 }
-                        Memory.remember sid body.message reply.Intended (reply.Clips |> List.map _.Id)
+                        Memory.remember acct.Id sid body.message reply.Intended (reply.Clips |> List.map _.Id)
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
@@ -195,7 +215,8 @@ let main args =
     let stt = new Net.Http.HttpClient(Timeout = TimeSpan.FromSeconds 60.0)
     app.MapPost("/api/transcribe", Func<HttpRequest, Threading.Tasks.Task<IResult>>(fun req ->
         task {
-            if req.ContentLength.HasValue && req.ContentLength.Value > 2_000_000L then
+            if (Auth.account req.HttpContext).IsNone then return needSignIn ()
+            elif req.ContentLength.HasValue && req.ContentLength.Value > 2_000_000L then
                 return Results.Json({| error = "That recording is too long." |}, statusCode = 413) else
             use ms = new MemoryStream()
             do! req.Body.CopyToAsync ms
@@ -217,13 +238,18 @@ let main args =
         {| turn = t.Turn; question = t.Question; intended = t.Caption
            clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |})
            audio = $"/api/history/{sid}/{t.Turn}/audio" |}
-    app.MapGet("/api/history/{sid}", Func<string, IResult>(fun sid ->
-        if not (Memory.validSession sid) then Results.BadRequest() else
-        Results.Ok(Memory.recall sid |> List.map (pastTurn sid)))) |> ignore
-    app.MapGet("/api/history/{sid}/{turn:int}/audio", Func<string, int, Threading.Tasks.Task<IResult>>(fun sid turn ->
+    app.MapGet("/api/history/{sid}", Func<string, HttpContext, IResult>(fun sid ctx ->
+        match Auth.account ctx with
+        | None -> needSignIn ()
+        | Some _ when not (Memory.validSession sid) -> Results.BadRequest()
+        | Some acct -> Results.Ok(Memory.recall acct.Id sid |> List.map (pastTurn sid)))) |> ignore
+    app.MapGet("/api/history/{sid}/{turn:int}/audio", Func<string, int, HttpContext, Threading.Tasks.Task<IResult>>(fun sid turn ctx ->
         task {
-            if not (Memory.validSession sid) then return Results.BadRequest() else
-            match Memory.recall sid |> List.tryFind (fun t -> t.Turn = turn) with
+            match Auth.account ctx with
+            | None -> return needSignIn ()
+            | Some _ when not (Memory.validSession sid) -> return Results.BadRequest()
+            | Some acct ->
+            match Memory.recall acct.Id sid |> List.tryFind (fun t -> t.Turn = turn) with
             | None -> return Results.NotFound()
             | Some t ->
                 match t.ClipIds |> List.choose (currentLib().TryClip) with
@@ -232,11 +258,14 @@ let main args =
                     let! mp3 = Render.render rawDir clips
                     return Results.File(mp3, "audio/mpeg")
         })).RequireRateLimiting("say") |> ignore
-    app.MapDelete("/api/history/{sid}", Func<string, IResult>(fun sid ->
-        if not (Memory.validSession sid) then Results.BadRequest() else
-        Memory.forget sid
-        sessions.TryRemove sid |> ignore
-        Results.NoContent())) |> ignore
+    app.MapDelete("/api/history/{sid}", Func<string, HttpContext, IResult>(fun sid ctx ->
+        match Auth.account ctx with
+        | None -> needSignIn ()
+        | Some _ when not (Memory.validSession sid) -> Results.BadRequest()
+        | Some acct ->
+            Memory.forget acct.Id sid
+            sessions.TryRemove $"{acct.Id}:{sid}" |> ignore
+            Results.NoContent())) |> ignore
 
     // Sharing: save a recent reply and get a link, /r/<id>.
     app.MapPost("/api/share", Func<ShareIn, IResult>(fun body ->

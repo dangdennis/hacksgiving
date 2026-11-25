@@ -91,6 +91,21 @@ CREATE TABLE IF NOT EXISTS conversations (    -- Remy's memory of each visitor (
   at         TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (session_id, turn)
 );
+CREATE TABLE IF NOT EXISTS accounts (          -- invite codes: each code is an account
+  id           INTEGER PRIMARY KEY,
+  label        TEXT NOT NULL,              -- who it's for, e.g. "Hacksgiving judges"
+  code_hash    TEXT NOT NULL UNIQUE,       -- SHA-256 of the code; the code itself is never stored
+  daily_budget REAL,                       -- USD per day; NULL = the default (REMY_USER_DAILY_USD)
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  revoked_at   TEXT,
+  last_seen_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (          -- signed-in browsers
+  token_hash TEXT PRIMARY KEY,             -- SHA-256 of the cookie value
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -110,6 +125,8 @@ def connect(path=DB_PATH):
     # columns added after the first release
     if "kind" not in {r[1] for r in con.execute("PRAGMA table_info(ingests)")}:
         con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
+    if "account_id" not in {r[1] for r in con.execute("PRAGMA table_info(conversations)")}:
+        con.execute("ALTER TABLE conversations ADD COLUMN account_id INTEGER")
     return con
 
 
