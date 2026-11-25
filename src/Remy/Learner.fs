@@ -25,6 +25,32 @@ let sectionsPerDay = envInt "REMY_LEARN_SECTIONS_PER_DAY" 12
 let sectionsPerJob = envInt "REMY_LEARN_SECTIONS_PER_JOB" 2
 let libraryMaxHours = envInt "REMY_LIBRARY_MAX_HOURS" 40
 let maxTries = 3
+
+// Proactive learning: when nobody's wishes are waiting, learn the most common
+// English words Remy can't say yet, until a coverage target or diminishing returns.
+let proactiveOn = (Environment.GetEnvironmentVariable "REMY_PROACTIVE" |> Option.ofObj |> Option.defaultValue "on") <> "off"
+let targetTop1000 =
+    match Double.TryParse(Environment.GetEnvironmentVariable "REMY_TARGET_TOP1000", Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture) with
+    | true, v when v > 0.0 && v <= 1.0 -> v
+    | _ -> 0.85
+let minNewWords = envInt "REMY_MIN_NEW_WORDS" 25
+let proactivePerDay = envInt "REMY_PROACTIVE_PER_DAY" 6
+let diminishingWindow = 3
+
+/// Of the `n` most common English words (common_words table), how many Remy can
+/// say, and which it can't (most common first).
+let coverage (lib: Library) (n: int) =
+    use con = Db.openConn ()
+    let common = Db.query con "SELECT word FROM common_words WHERE rank <= $n ORDER BY rank" [ "$n", box n ] (fun r -> r.GetString 0)
+    let missing = common |> List.filter (lib.Knows >> not)
+    common.Length, common.Length - missing.Length, missing
+
+/// Chapters added today, all kinds or one kind (counted in the database, so restarts don't reset it).
+let private addedToday (kind: string option) =
+    use con = Db.openConn ()
+    Db.query con "SELECT count(*) FROM ingests WHERE at >= date('now') AND ($k IS NULL OR kind = $k)"
+        [ "$k", box (Option.toObj kind) ] (fun r -> r.GetInt32 0)
+    |> List.head
 let python = Environment.GetEnvironmentVariable "REMY_PYTHON" |> Option.ofObj |> Option.defaultValue "python3"
 let ingestScript = Environment.GetEnvironmentVariable "REMY_INGEST" |> Option.ofObj |> Option.defaultValue "corpus/ingest.py"
 
@@ -80,13 +106,14 @@ type Wishlist() =
 
 // ---------- running corpus/ingest.py ----------
 
-let private runIngest (args: string list) (timeout: TimeSpan) : Task<string> =
+let private runIngest (args: string list) (timeout: TimeSpan) (kind: string) : Task<string> =
     task {
         // Low CPU priority, so transcription doesn't slow down replies.
         let psi = ProcessStartInfo("nice", RedirectStandardOutput = true, RedirectStandardError = true)
         for a in [ "-n"; "10"; python; ingestScript ] @ args do psi.ArgumentList.Add a
         psi.Environment["WHISPER_THREADS"] <- "6"
         psi.Environment["ALIGN_THREADS"] <- "6"
+        psi.Environment["REMY_INGEST_KIND"] <- kind
         use p = Process.Start psi
         use cts = new CancellationTokenSource(timeout)
         let out = p.StandardOutput.ReadToEndAsync()
@@ -110,7 +137,8 @@ let private runIngest (args: string list) (timeout: TimeSpan) : Task<string> =
 // ---------- the learner agent ----------
 
 let private systemPrompt = """You help Remy, a little robot that can only speak by splicing words from public-domain
-LibriVox audiobook recordings, learn new words. You are given target words Remy wanted to say but has no recording of.
+LibriVox audiobook recordings, learn new words. You are given target words Remy has no recording of: either words
+it wanted to say to someone, or common everyday words it should know.
 
 Find LibriVox chapters likely to contain the target words, spoken naturally, and add them to Remy's library:
 1. Use what you know of public-domain literature (pre-1930 books): which book, and which chapter, uses each word?
@@ -140,8 +168,6 @@ let private tools : BetaToolUnion list =
     |> List.map BetaToolUnion
 
 type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> unit, wishes: Wishlist) =
-    let mutable addedToday = 0
-    let mutable day = DateTime.UtcNow.Date
     let mutable current: string list = []
     let mutable lastRun = DateTime.MinValue
     // Set when a visitor's question adds wishes: the Sprite is awake right then
@@ -153,12 +179,19 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
 
     let knows (w: string) = not (getLib().Find([| w |], 1).IsEmpty)
 
-    let runJob (targets: string list) (budget: int) =
+    let runJob (kind: string) (targets: string list) (budget: int) =
         task {
             let mutable adds = 0
             let messages = List<BetaMessageParam>()
             let joined = String.Join(", ", targets)
-            let ask = $"Target words: {joined}. You may add up to {budget} chapter(s)."
+            let ask =
+                if kind = "proactive" then
+                    $"Remy can't yet say these common everyday English words (most common first): {joined}. "
+                    + "Find a chapter likely to contain as many of them as possible: everyday, conversational English, "
+                    + "such as dialogue-heavy children's books, plays, letters, or early-1900s novels set at home or school. "
+                    + $"You may add up to {budget} chapter(s)."
+                else
+                    $"Target words: {joined}. You may add up to {budget} chapter(s)."
             messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam ask)))
             let mutable fin = false
             let mutable step = 0
@@ -184,17 +217,16 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                             let arg (k: string) = match tu.Input.TryGetValue k with | true, v -> v.GetString() | _ -> ""
                             let! out =
                                 match tu.Name with
-                                | "search_librivox" -> runIngest [ "search"; arg "query" ] (TimeSpan.FromMinutes 2.0)
-                                | "list_sections" -> runIngest [ "sections"; arg "item" ] (TimeSpan.FromMinutes 2.0)
+                                | "search_librivox" -> runIngest [ "search"; arg "query" ] (TimeSpan.FromMinutes 2.0) kind
+                                | "list_sections" -> runIngest [ "sections"; arg "item" ] (TimeSpan.FromMinutes 2.0) kind
                                 | "add_section" when adds >= budget ->
                                     Task.FromResult """{"error": "chapter budget for this job is used up; finish now"}"""
                                 | "add_section" ->
                                     adds <- adds + 1
-                                    addedToday <- addedToday + 1
                                     let item, file = arg "item", arg "file"
-                                    log $"adding {item} / {file} for {joined}"
+                                    log $"adding {item} / {file} ({kind}) for {joined}"
                                     task {
-                                        let! r = runIngest ([ "add"; item; file ] @ targets) (TimeSpan.FromMinutes 60.0)
+                                        let! r = runIngest ([ "add"; item; file ] @ targets) (TimeSpan.FromMinutes 60.0) kind
                                         if not (r.Contains "\"error\"") then reload ()
                                         log $"added: {r.Substring(0, min 300 r.Length)}"
                                         return r
@@ -209,6 +241,48 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                     log $"job finished ({other}): {Agent.finalText resp}"
                     fin <- true
         }
+
+    /// Whether proactive learning should run now, and why not if not.
+    let proactiveState () =
+        let lib = getLib ()
+        let total, known, _ = coverage lib 1000
+        let share = if total = 0 then 1.0 else float known / float total
+        let recent =
+            use con = Db.openConn ()
+            Db.query con "SELECT new_word_count FROM ingests WHERE kind = 'proactive' ORDER BY at DESC LIMIT $n"
+                [ "$n", box diminishingWindow ] (fun r -> r.GetInt32 0)
+        let state =
+            if not proactiveOn then "off"
+            elif total = 0 then "off"  // common_words not loaded
+            elif share >= targetTop1000 then "paused_target"
+            elif recent.Length = diminishingWindow && recent |> List.forall (fun n -> n < minNewWords) then "paused_diminishing"
+            elif addedToday (Some "proactive") >= proactivePerDay then "paused_quota"
+            else "on"
+        {| state = state; coverage = Math.Round(share, 3); target = targetTop1000; min_new_words = minNewWords
+           recent_new_words = recent; today = addedToday (Some "proactive"); per_day = proactivePerDay |}
+
+    /// Common words to look for: missing from the library, most common first,
+    /// skipping words that proactive jobs already failed to find `maxTries` times.
+    let proactiveTargets () =
+        let _, _, missing = coverage (getLib ()) 1000
+        use con = Db.openConn ()
+        let failed =
+            Db.query con "SELECT word FROM proactive_tries WHERE tries >= $max" [ "$max", box maxTries ] (fun r -> r.GetString 0)
+            |> set
+        missing |> List.filter (failed.Contains >> not) |> List.truncate 12
+
+    let afterProactive (targets: string list) =
+        let lib = getLib ()
+        use con = Db.openConn ()
+        for w in targets do
+            match lib.Find([| w |], 1) with
+            | c :: _ -> wishes.Learned(w, c.Source.Id)
+            | [] ->
+                Db.exec con
+                    "INSERT INTO proactive_tries(word, tries) VALUES ($w, 1) ON CONFLICT(word) DO UPDATE SET tries = tries + 1, updated_at = datetime('now')"
+                    [ "$w", box w ]
+
+    member _.ProactiveState() = proactiveState ()
 
     member _.Wish(words: string list) =
         match words |> List.filter (fun w -> not (knows w)) with
@@ -226,43 +300,64 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
            hours = Math.Round(libraryHours (), 1) |}
 
     /// Background loop: wake on new wishes or every minute (while the Sprite is
-    /// awake), run a job at most every `intervalMinutes`.
+    /// awake), run a job at most every `intervalMinutes`. A job learns wished-for
+    /// words first, then (budget allowing) one proactive chapter, all while
+    /// holding the Sprite awake.
     member this.Run(ct: CancellationToken) : Task =
         task {
-            log $"every {intervalMinutes} min, up to {sectionsPerDay} chapters/day, library cap {libraryMaxHours} h"
+            log $"every {intervalMinutes} min, up to {sectionsPerDay} chapters/day ({proactivePerDay} proactive), library cap {libraryMaxHours} h; proactive target {targetTop1000:P0} of top 1,000 words"
             while not ct.IsCancellationRequested do
                 try
                     let! nudged = nudge.WaitAsync(TimeSpan.FromMinutes 1.0, ct)
                     // let the reply that raised the wishes finish adding them first
                     if nudged then do! Task.Delay(TimeSpan.FromSeconds 5.0, ct)
-                    if DateTime.UtcNow.Date <> day then day <- DateTime.UtcNow.Date; addedToday <- 0
+                    let budget () = min sectionsPerJob (sectionsPerDay - addedToday None)
                     let due = DateTime.UtcNow - lastRun >= TimeSpan.FromMinutes(float intervalMinutes)
-                    let budget = min sectionsPerJob (sectionsPerDay - addedToday)
-                    if due && budget > 0 && libraryHours () < float libraryMaxHours then
+                    if due && budget () > 0 && libraryHours () < float libraryMaxHours then
                         // drop words learned in the meantime
                         for w in wishes.Next 50 do if knows w then wishes.Set(w, "learned")
-                        match wishes.Next 5 with
-                        | [] -> ()
-                        | targets ->
+                        let wished = wishes.Next 5
+                        if not wished.IsEmpty || (proactiveState ()).state = "on" then
                             lastRun <- DateTime.UtcNow
-                            current <- targets
-                            for w in targets do wishes.Set(w, "learning")
-                            let joined = String.Join(", ", targets)
-                            log $"learning {joined}"
-                            try
-                                try
-                                    // keep the Sprite awake for the whole job, or transcription freezes when nobody's connected
-                                    do! Sprite.keepAwake "remy-learner" (fun () -> runJob targets budget)
-                                with e -> log $"job failed: {e.Message}"
-                            finally
-                                let lib = getLib ()
-                                for w in targets do
-                                    match lib.Find([| w |], 1) with
-                                    | c :: _ ->
-                                        wishes.Set(w, "learned", c.Source.Title)
-                                        wishes.Learned(w, c.Source.Id)
-                                    | [] -> wishes.Set(w, "wanted", tried = true)
-                                current <- []
+                            // keep the Sprite awake for the whole job, or transcription freezes when nobody's connected
+                            do! Sprite.keepAwake "remy-learner" (fun () ->
+                                task {
+                                    if not wished.IsEmpty then
+                                        current <- wished
+                                        for w in wished do wishes.Set(w, "learning")
+                                        let joined = String.Join(", ", wished)
+                                        log $"learning {joined}"
+                                        try
+                                            try
+                                                do! runJob "wish" wished (budget ())
+                                            with e -> log $"job failed: {e.Message}"
+                                        finally
+                                            let lib = getLib ()
+                                            for w in wished do
+                                                match lib.Find([| w |], 1) with
+                                                | c :: _ ->
+                                                    wishes.Set(w, "learned", c.Source.Title)
+                                                    wishes.Learned(w, c.Source.Id)
+                                                | [] -> wishes.Set(w, "wanted", tried = true)
+                                            current <- []
+                                    let ps = proactiveState ()
+                                    if ps.state = "on" && budget () > 0 && libraryHours () < float libraryMaxHours then
+                                        match proactiveTargets () with
+                                        | [] -> ()
+                                        | targets ->
+                                            current <- targets
+                                            let joined = String.Join(", ", targets)
+                                            log $"proactive (coverage {ps.coverage:P0} of target {ps.target:P0}): {joined}"
+                                            try
+                                                try
+                                                    do! runJob "proactive" targets 1
+                                                with e -> log $"proactive job failed: {e.Message}"
+                                            finally
+                                                afterProactive targets
+                                                current <- []
+                                    elif ps.state <> "on" then
+                                        log $"proactive learning {ps.state}"
+                                })
                 with
                 | :? OperationCanceledException -> ()
                 | e -> log $"loop error: {e.Message}"

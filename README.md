@@ -43,6 +43,20 @@ Only items in the Internet Archive's `librivoxaudio` collection are accepted, be
 | `REMY_LIBRARY_MAX_HOURS` | 40 | Total library size; learning stops at this size |
 | `REMY_LEARN` | `on` | Set to `off` to disable learning |
 
+**Proactive learning.** When no visitor's wishes are waiting, the learner also teaches Remy the most common English words it can't say yet, one chapter at a time, asking Claude for dialogue-heavy chapters rich in everyday words. It pauses when either:
+
+- Remy can say the target share of the 1,000 most common English words, or
+- the last 3 proactive chapters each added fewer than 25 new words. Old recordings may never contain some modern words, so this stops it from grinding on.
+
+Proactive chapters use at most half the daily chapter budget, so words people actually ask for always come first. The stats page shows whether proactive learning is on or paused and why, with the target marked on the top-1,000 bar.
+
+| Variable | Default | What it controls |
+|---|---|---|
+| `REMY_TARGET_TOP1000` | 0.85 | Coverage of the top 1,000 words at which proactive learning stops |
+| `REMY_MIN_NEW_WORDS` | 25 | Pause when the last 3 proactive chapters each added fewer new words than this |
+| `REMY_PROACTIVE_PER_DAY` | 6 | Proactive chapters per day (out of `REMY_LEARN_SECTIONS_PER_DAY`) |
+| `REMY_PROACTIVE` | `on` | Set to `off` to learn only words people ask for |
+
 ### API
 
 - `POST /api/ask {"message", "session_id"?}`: Remy answers the question in spliced audio.

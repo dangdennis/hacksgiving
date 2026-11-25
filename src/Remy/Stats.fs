@@ -35,7 +35,7 @@ let private notForDisplay = set [ "shit"; "fuck"; "fucking"; "damn"; "hell"; "as
 
 let private avgOrNull (v: obj) = if v = box DBNull.Value || isNull v then null else box (Math.Round(Convert.ToDouble v, 2))
 
-let compute (lib: Library) =
+let compute (lib: Library) (proactive: obj) =
     use con = Db.openConn ()
     let common = Db.query con "SELECT word FROM common_words ORDER BY rank" [] (fun r -> r.GetString 0) |> Array.ofList
     let coverage =
@@ -67,7 +67,7 @@ let compute (lib: Library) =
 
     let chapters =
         Db.query con
-            """SELECT s.title, s.minutes, i.new_word_count, i.found, i.at
+            """SELECT s.title, s.minutes, i.new_word_count, i.found, i.at, i.kind
                FROM ingests i JOIN sources s ON s.id = i.source_id ORDER BY i.at"""
             []
             (fun r ->
@@ -75,11 +75,13 @@ let compute (lib: Library) =
                    minutes = (if r.IsDBNull 1 then Nullable() else Nullable(r.GetDouble 1))
                    new_words = r.GetInt32 2
                    found = Text.Json.JsonSerializer.Deserialize<string[]>(r.GetString 3)
-                   at = r.GetString 4 |})
+                   at = r.GetString 4
+                   kind = r.GetString 5 |})
 
     let hours = lib.Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
     {| library = {| recordings = lib.Sources.Length; words = lib.WordCount; vocabulary = lib.VocabularySize; hours = Math.Round(hours, 1) |}
        coverage = coverage
        missing_common = missingCommon
        effort = {| effort with window = window; total_replies = totalReplies |}
-       chapters = chapters |}
+       chapters = chapters
+       proactive = proactive |}

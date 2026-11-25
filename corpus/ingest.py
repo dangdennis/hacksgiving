@@ -135,8 +135,8 @@ def cmd_add(item, file, targets):
     found = [t for t in targets if t in heard]
     new = sorted(heard - before)
     with con:
-        con.execute("INSERT OR REPLACE INTO ingests(source_id,targets,found,new_word_count) VALUES (?,?,?,?)",
-                    (source_id, json.dumps(targets), json.dumps(found), len(new)))
+        con.execute("INSERT OR REPLACE INTO ingests(source_id,targets,found,new_word_count,kind) VALUES (?,?,?,?,?)",
+                    (source_id, json.dumps(targets), json.dumps(found), len(new), os.environ.get("REMY_INGEST_KIND", "wish")))
         con.executemany("INSERT OR IGNORE INTO learned_words(word,source_id) VALUES (?,?)", [(w, source_id) for w in found])
     return {"id": source_id, "title": title, "minutes": mins, "words": n,
             "found": found, "not_found": [t for t in targets if t not in heard],

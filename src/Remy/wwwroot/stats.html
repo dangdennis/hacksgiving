@@ -27,12 +27,16 @@
   .meter .fig small { color:var(--muted); }
   .bar { height:10px; border-radius:5px; background:var(--track); overflow:hidden; }
   .bar > span { display:block; height:100%; background:var(--fill); border-radius:5px; }
+  .bar { position:relative; }
+  .bar > i { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--fg); border-radius:1px; }
+  .status { margin:12px 0 0; padding:10px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.92rem; }
+  .status b { font-weight:600; }
   @media (max-width:560px) { .meter { grid-template-columns:1fr auto; } .meter .bar { grid-column:1 / -1; grid-row:2; } }
   #effort { grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
   .chip { background:var(--chip); border-radius:8px; padding:2px 8px; font-size:.92rem; }
   .tablewrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:12px; }
-  table { width:100%; min-width:620px; border-collapse:collapse; font-size:.92rem; }
+  table { width:100%; min-width:720px; border-collapse:collapse; font-size:.92rem; }
   td:first-child { min-width:200px; }
   th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:middle; }
   th { color:var(--muted); font-weight:600; font-size:.82rem; }
@@ -55,6 +59,7 @@
   <div class="meters" id="coverage"></div>
   <p class="note" style="margin-top:12px">Common words Remy still can't say:</p>
   <div class="chips" id="missing"></div>
+  <div class="status" id="proactive"></div>
 
   <h2>2. How hard Claude works per reply</h2>
   <p class="note" id="effort-note">Over Remy's recent replies. When most replies work on the first try with few single-word clips, the library is big enough for conversation.</p>
@@ -73,10 +78,19 @@
     const t = el('div', 'tile'); t.append(el('div', 'label', label), el('div', 'value', value));
     if (hint) t.append(el('div', 'hint', hint)); return t;
   }
-  function bar(share, title) {
+  function bar(share, title, target) {
     const b = el('div', 'bar'); b.setAttribute('role', 'img'); b.setAttribute('aria-label', title); b.title = title;
-    const f = el('span'); f.style.width = Math.max(0, Math.min(100, share * 100)) + '%'; b.append(f); return b;
+    const f = el('span'); f.style.width = Math.max(0, Math.min(100, share * 100)) + '%'; b.append(f);
+    if (target != null) { const m = el('i'); m.style.left = `calc(${target * 100}% - 1px)`; m.title = `Target: ${Math.round(target * 100)}%`; b.append(m); }
+    return b;
   }
+  const PROACTIVE = {
+    on: 'learning common words in the background',
+    paused_target: 'paused: the coverage target is reached',
+    paused_diminishing: 'paused: recent chapters added few new words, so more audio helps little',
+    paused_quota: "paused for today: today's chapter limit is used",
+    off: 'off',
+  };
 
   async function load() {
     const r = await fetch('/api/stats'); if (!r.ok) return;
@@ -89,12 +103,19 @@
 
     $('coverage').replaceChildren(...d.coverage.map(c => {
       const row = el('div', 'meter');
-      row.append(el('div', 'name', `Top ${fmt(c.top)} words`),
-                 bar(c.share, `${fmt(c.known)} of the ${fmt(c.top)} most common words`));
+      const target = c.top === 1000 && d.proactive ? d.proactive.target : null;
+      const label = `${fmt(c.known)} of the ${fmt(c.top)} most common words` + (target != null ? `; target ${Math.round(target * 100)}%` : '');
+      row.append(el('div', 'name', `Top ${fmt(c.top)} words`), bar(c.share, label, target));
       const fig = el('div', 'fig', pct(c.share) + ' '); fig.append(el('small', null, `${fmt(c.known)} of ${fmt(c.top)}`));
       row.append(fig); return row;
     }));
     $('missing').replaceChildren(...d.missing_common.map(w => el('span', 'chip', w)));
+    const p = d.proactive, pbox = $('proactive');
+    if (p) {
+      pbox.replaceChildren('Proactive learning: ', el('b', null, PROACTIVE[p.state] || p.state));
+      const recent = p.recent_new_words.length ? ` Last proactive chapters added ${p.recent_new_words.join(', ')} new words (pauses if ${p.recent_new_words.length < 3 ? 3 : 'all 3'} add fewer than ${p.min_new_words}).` : '';
+      pbox.append(`. Target: ${Math.round(p.target * 100)}% of the top 1,000 words (the marker on that bar). ${p.today} of ${p.per_day} proactive chapters today.${recent}`);
+    }
 
     const e = d.effort;
     $('effort-note').textContent = e.replies
@@ -111,11 +132,12 @@
     if (!d.chapters.length) { box.replaceChildren(el('div', 'empty', 'Remy has not learned any chapters yet.')); return; }
     const max = Math.max(...d.chapters.map(c => c.new_words), 1);
     const t = el('table'); const head = el('tr');
-    for (const h of ['Chapter', 'Length', 'New words', 'Wanted words found']) head.append(el('th', null, h));
+    for (const h of ['Chapter', 'Why', 'Length', 'New words', 'Words found']) head.append(el('th', null, h));
     t.append(head);
     for (const c of d.chapters) {
       const tr = el('tr');
       tr.append(el('td', null, c.title.replace(/ \(LibriVox\)$/, '')),
+                el('td', 'num', c.kind === 'proactive' ? 'Common words' : 'Visitor asked'),
                 el('td', 'num', c.minutes == null ? '–' : Math.round(c.minutes) + ' min'));
       const nw = el('td', 'num', fmt(c.new_words)); nw.append(bar(c.new_words / max, `${fmt(c.new_words)} new words`));
       tr.append(nw, el('td', null, c.found.length ? c.found.join(', ') : '–'));

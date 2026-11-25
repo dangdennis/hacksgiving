@@ -50,7 +50,13 @@ CREATE TABLE IF NOT EXISTS ingests (
   targets        TEXT NOT NULL,          -- JSON list of words the learner was looking for
   found          TEXT NOT NULL,          -- JSON list of those it found
   new_word_count INTEGER NOT NULL,
-  at             TEXT NOT NULL DEFAULT (datetime('now'))
+  at             TEXT NOT NULL DEFAULT (datetime('now')),
+  kind           TEXT NOT NULL DEFAULT 'wish'   -- 'wish' (words people asked for) or 'proactive' (coverage)
+);
+CREATE TABLE IF NOT EXISTS proactive_tries (   -- common words proactive learning looked for and didn't find
+  word       TEXT PRIMARY KEY,
+  tries      INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS common_words (    -- most frequent English words, for coverage stats
   rank INTEGER PRIMARY KEY,               -- 1 = most common
@@ -84,6 +90,9 @@ def connect(path=DB_PATH):
     con.execute("PRAGMA foreign_keys=ON")
     con.execute("PRAGMA busy_timeout=30000")
     con.executescript(SCHEMA)
+    # columns added after the first release
+    if "kind" not in {r[1] for r in con.execute("PRAGMA table_info(ingests)")}:
+        con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
     return con
 
 

@@ -67,7 +67,7 @@ let main args =
         learner.Run(app.Lifetime.ApplicationStopping) |> ignore
 
     app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = currentLib().Sources.Length; words = currentLib().WordCount |})) |> ignore
-    app.MapGet("/api/stats", Func<obj>(fun () -> box (Stats.compute (currentLib ())))) |> ignore
+    app.MapGet("/api/stats", Func<obj>(fun () -> box (Stats.compute (currentLib ()) (box (learner.ProactiveState()))))) |> ignore
     app.MapGet("/api/learning", Func<obj>(fun () -> box (learner.Status()))) |> ignore
 
     app.MapGet("/api/sources", Func<obj>(fun () ->
