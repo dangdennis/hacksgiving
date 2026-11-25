@@ -48,11 +48,18 @@ dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
 rm -rf "$R/app" && mv "$R/app.new" "$R/app"
 
 echo "==> Service"
-# Remember the connector URL so later deploys without it keep using it.
-if [ -n "${REMY_ANTHROPIC_BASE_URL:-}" ]; then echo "$REMY_ANTHROPIC_BASE_URL" > "$R/anthropic-base-url"
-elif [ -f "$R/anthropic-base-url" ]; then REMY_ANTHROPIC_BASE_URL=$(cat "$R/anthropic-base-url"); fi
+# Connector gateway URLs (Anthropic, TypeSafe AI, Pinecone): remembered on the Sprite,
+# so later deploys without them keep using them.
+mkdir -p "$R/connectors"
+[ -f "$R/anthropic-base-url" ] && [ ! -f "$R/connectors/REMY_ANTHROPIC_BASE_URL" ] && mv "$R/anthropic-base-url" "$R/connectors/REMY_ANTHROPIC_BASE_URL"
+CONNECTOR_ENV=""
+for var in REMY_ANTHROPIC_BASE_URL REMY_TYPESAFE_BASE_URL REMY_PINECONE_BASE_URL; do
+  val="${!var:-}"
+  if [ -n "$val" ]; then echo "$val" > "$R/connectors/$var"; elif [ -f "$R/connectors/$var" ]; then val=$(cat "$R/connectors/$var"); fi
+  [ -n "$val" ] && CONNECTOR_ENV="$CONNECTOR_ENV,$var=$val"
+done
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1,REMY_PYTHON=$R/venv/bin/python,REMY_INGEST=$SRC/corpus/ingest.py"
-[ -n "${REMY_ANTHROPIC_BASE_URL:-}" ] && ENV="$ENV,REMY_ANTHROPIC_BASE_URL=$REMY_ANTHROPIC_BASE_URL"
+ENV="$ENV$CONNECTOR_ENV"
 # speech-to-text for voice input (keeps Whisper loaded; local only)
 sprite-env services delete remy-stt >/dev/null 2>&1 || true
 sprite-env services create remy-stt --cmd "$R/venv/bin/python" --args "$SRC/corpus/stt_server.py" \

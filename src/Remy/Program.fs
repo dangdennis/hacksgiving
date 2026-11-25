@@ -20,7 +20,7 @@ type SignInIn = { code: string }
 type ShareIn = { reply_id: string; include_question: bool }
 
 /// A reply kept briefly in memory so the visitor can choose to share it.
-type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[]; Timeline: Render.Segment' list }
+type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[]; Timeline: Render.Segment' list; Mood: string }
 
 let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj |> Option.defaultValue fallback
 
@@ -130,7 +130,8 @@ let main args =
             let tl =
                 try Text.Json.JsonSerializer.Deserialize<Render.Segment' list>(sh.Timeline, Text.Json.JsonSerializerOptions(PropertyNameCaseInsensitive = true))
                 with _ -> []
-            Results.Ok {| robot = Robot.forShare (currentLib ()) id tl; timeline = tl |}
+            let mood = if String.IsNullOrEmpty sh.Mood then null else (try box (Text.Json.JsonSerializer.Deserialize<Mood.Mood> sh.Mood) with _ -> null)
+            Results.Ok {| robot = Robot.forShare (currentLib ()) id tl; timeline = tl; mood = mood |}
         | None -> Results.NotFound())) |> ignore
 
     app.MapGet("/api/me", Func<HttpContext, obj>(fun ctx ->
@@ -168,17 +169,23 @@ let main args =
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
+                    let mutable mood = Mood.neutral
                     if not reply.Clips.IsEmpty then
-                        let! mp3, tl = Render.render rawDir reply.Clips
+                        // TypeSafe AI decides Remy's mood: it shapes the gestures and the robot's face
+                        let! m = Mood.decide body.message reply.Intended
+                        mood <- m
+                        let moodJson = Text.Json.JsonSerializer.Serialize m
+                        let! mp3, tl = Render.render rawDir reply.Clips (Some (m.warm, m.digital))
                         timeline <- tl
-                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3; Timeline = tl }
-                        Memory.remember acct.Id sid body.message reply.Intended (reply.Clips |> List.map _.Id)
+                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3; Timeline = tl; Mood = moodJson }
+                        Memory.remember acct.Id sid body.message reply.Intended (reply.Clips |> List.map _.Id) moodJson
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
                            note = Option.toObj reply.Note
                            reply_id = replyId
                            timeline = timeline
+                           mood = mood
                            audio = (if isNull replyId then null else $"/api/audio/{replyId}")
                            clips = reply.Clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
                 with
@@ -201,8 +208,8 @@ let main args =
             let clips = parts |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
             let missing = parts |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
             if clips.IsEmpty then return Results.BadRequest {| error = "none of those words are in the library"; missing = missing |} else
-            let! mp3, timeline = Render.render rawDir clips
-            let replyId = store { Question = None; Caption = (clips |> List.map _.Text |> String.concat " "); Clips = clipInfo clips; Mp3 = mp3; Timeline = timeline }
+            let! mp3, timeline = Render.render rawDir clips None
+            let replyId = store { Question = None; Caption = (clips |> List.map _.Text |> String.concat " "); Clips = clipInfo clips; Mp3 = mp3; Timeline = timeline; Mood = "" }
             return Results.Ok
                 {| audio = $"/api/audio/{replyId}"; reply_id = replyId; missing = missing; timeline = timeline
                    clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
@@ -245,7 +252,7 @@ let main args =
                     lib.Cover "hello my friends this is the radio and I am here with you"
                     |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
                 if clips.IsEmpty then return Results.NotFound() else
-                let! mp3, _ = Render.render rawDir clips
+                let! mp3, _ = Render.render rawDir clips None
                 greeting <- Some (lib.WordCount, mp3)
                 return Results.File(mp3, "audio/mpeg")
         })) |> ignore
@@ -277,11 +284,16 @@ let main args =
         })).RequireRateLimiting("say") |> ignore
 
     // Memory: a returning visitor's past exchanges, replayable; and "Forget me".
+    let parseMood (json: string) =
+        if String.IsNullOrEmpty json then None
+        else try Some(Text.Json.JsonSerializer.Deserialize<Mood.Mood> json) with _ -> None
+    let moodBias (json: string) = parseMood json |> Option.map (fun m -> m.warm, m.digital)
     let pastTurn (sid: string) (t: Memory.Turn) =
         let clips = t.ClipIds |> List.choose (currentLib().TryClip)
         {| turn = t.Turn; question = t.Question; intended = t.Caption
            clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |})
-           audio = $"/api/history/{sid}/{t.Turn}/audio" |}
+           audio = $"/api/history/{sid}/{t.Turn}/audio"
+           mood = (match parseMood t.Mood with Some m -> box m | None -> null) |}
     app.MapGet("/api/history/{sid}", Func<string, HttpContext, IResult>(fun sid ctx ->
         match Auth.account ctx with
         | None -> needSignIn ()
@@ -299,7 +311,7 @@ let main args =
                 match t.ClipIds |> List.choose (currentLib().TryClip) with
                 | [] -> return Results.NotFound()
                 | clips ->
-                    let! mp3, _ = Render.render rawDir clips
+                    let! mp3, _ = Render.render rawDir clips (moodBias t.Mood)
                     return Results.File(mp3, "audio/mpeg")
         })).RequireRateLimiting("say") |> ignore
     app.MapDelete("/api/history/{sid}", Func<string, HttpContext, IResult>(fun sid ctx ->
@@ -316,7 +328,7 @@ let main args =
         match recent.TryGetValue(if isNull body.reply_id then "" else body.reply_id) with
         | true, r ->
             let q = if body.include_question then r.Question else None
-            let id = Share.create q r.Caption r.Clips r.Mp3 r.Timeline
+            let id = Share.create q r.Caption r.Clips r.Mp3 r.Timeline r.Mood
             Results.Ok {| url = $"/r/{id}" |}
         | _ -> Results.NotFound {| error = "That reply has expired; ask Remy again to share a fresh one." |})).RequireRateLimiting("say") |> ignore
 

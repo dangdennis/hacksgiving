@@ -35,6 +35,10 @@ Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated fro
 
 The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated enamel, metal trim, dark glass visor, a glass dome), lit by a studio environment with bloom on the eyes and lights. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to the simple face.
 
+### Remy's moods (TypeSafe AI)
+
+After Claude picks the clips, Remy asks TypeSafe AI's System One model, Jev, through the Sprites TypeSafe connector, ten yes/no questions about the exchange: does the answer sound curious, happy, shy, proud, confused, sleepy or excited; is it energetic; is it a warm, human moment; is it technical. Jev answers each with a confidence from 0 to 1 (`src/Remy/Mood.fs`). The strongest mood sets the robot's eyes and pose, energy sets how fast its gears spin, and warm or technical leans the gestures between phrases towards organic warbles or digital glitches. The mood is saved with the reply, so replays and shared replies look and sound the same. If Jev can't be reached within 8 seconds, Remy carries on with a neutral mood.
+
 ### Remy learns new words
 
 When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). As soon as that happens, while the visitor's request is keeping the Sprite awake, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
@@ -108,10 +112,12 @@ To add voices, add entries to `corpus/sources.json` (public-domain recordings on
 The Claude API key goes through a Sprites connector, so it never sits on the Sprite. Create an Anthropic connector in the Fly dashboard, then deploy with its gateway URL:
 
 ```sh
-REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id> deploy/sprite.sh remy
+REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id> \
+REMY_TYPESAFE_BASE_URL=https://api.sprites.dev/v1/gateway/typesafe/<connection_id> \
+  deploy/sprite.sh remy
 ```
 
-The Sprite remembers the URL (in `~/remy/anthropic-base-url`), so later deploys don't need it. To find the connection ID, run `curl -s https://api.sprites.dev/v1/gateway/list` inside the Sprite.
+The Sprite remembers connector URLs (in `~/remy/connectors/`), so later deploys don't need them. To find the connection ID, run `curl -s https://api.sprites.dev/v1/gateway/list` inside the Sprite.
 
 To work on the code inside the Sprite instead, open a shell with `sprite console -s remy`. The source is in `~/remy/src`, and you can re-run `bash ~/remy/src/deploy/build-on-sprite.sh` there.
 

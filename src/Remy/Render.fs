@@ -63,10 +63,22 @@ let private fnv (s: string) =
 /// About 60% of gaps get a robot gesture; the rest are static or a short pause.
 let private gapWeights = [ Static, 4; Pause, 1; Transform, 2; Warble, 2; Glitch, 2; Hydraulic, 1; Scan, 1 ]
 
-let private pickGap (rng: Random) (previous: Gesture option) =
-    let options = gapWeights |> List.filter (fun (g, _) -> Some g <> previous)
-    let mutable roll = rng.Next(options |> List.sumBy snd)
-    options |> List.find (fun (_, w) -> roll <- roll - w; roll < 0) |> fst
+/// Lean the gestures towards the reply's mood (from Mood.fs): warm moments
+/// warble more, technical ones glitch and scan more, the rest are mechanical.
+/// `bias` is (warm, digital), each 0-1; None leaves the weights as they are.
+let private pickGap (rng: Random) (bias: (float * float) option) (previous: Gesture option) =
+    let lean (g: Gesture) =
+        match bias with
+        | None -> 1.0
+        | Some (warm, digital) ->
+            match g with
+            | Warble -> 0.6 + 1.4 * warm
+            | Glitch | Scan -> 0.6 + 1.4 * digital
+            | Transform | Hydraulic -> 0.6 + 1.4 * (1.0 - max warm digital)
+            | _ -> 1.0
+    let options = gapWeights |> List.filter (fun (g, _) -> Some g <> previous) |> List.map (fun (g, w) -> g, float w * lean g)
+    let mutable roll = rng.NextDouble() * (options |> List.sumBy snd)
+    options |> List.tryFind (fun (_, w) -> roll <- roll - w; roll < 0.0) |> Option.defaultValue (List.last options) |> fst
 
 let private f (x: float) = x.ToString("0.####", Globalization.CultureInfo.InvariantCulture)
 
@@ -268,7 +280,7 @@ let private finish (args: ResizeArray<string>) (chains: ResizeArray<string>) (la
     runFfmpeg args
 
 /// Splice the clips with Remy's sounds into an MP3, and say what plays when.
-let render (rawDir: string) (clips: Clip list) : Task<byte[] * Segment' list> =
+let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : Task<byte[] * Segment' list> =
     if List.isEmpty clips then invalidArg "clips" "no clips"
     let seed = fnv (clips |> List.map _.Id |> String.concat "|")
     let rng = Random seed
@@ -277,7 +289,7 @@ let render (rawDir: string) (clips: Clip list) : Task<byte[] * Segment' list> =
           let mutable previous = None
           for i, c in List.indexed clips do
               if i > 0 then
-                  let g = pickGap rng previous
+                  let g = pickGap rng bias previous
                   previous <- Some g
                   yield Fx(g, rng.Next())
               yield Speech c

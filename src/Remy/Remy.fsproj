@@ -13,6 +13,7 @@
     <Compile Include="Auth.fs" />
     <Compile Include="Usage.fs" />
     <Compile Include="Corpus.fs" />
+    <Compile Include="Mood.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />
     <Compile Include="Learner.fs" />

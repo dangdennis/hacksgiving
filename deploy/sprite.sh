@@ -4,7 +4,10 @@
 #
 #   deploy/sprite.sh [sprite-name]          (default: remy)
 #
-# Optional: REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id>
+# Optional, remembered on the Sprite once given: connector gateway URLs, e.g.
+#   REMY_ANTHROPIC_BASE_URL=https://api.sprites.dev/v1/gateway/anthropic/<connection_id>
+#   REMY_TYPESAFE_BASE_URL=https://api.sprites.dev/v1/gateway/typesafe/<connection_id>
+#   REMY_PINECONE_BASE_URL=https://api.sprites.dev/v1/gateway/pinecone/<connection_id>
 set -euo pipefail
 NAME=${1:-remy}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,6 +28,6 @@ sprite file push -s "$NAME" "$TGZ" "$HOME_DIR/remy-src.tgz" >/dev/null
 x -- sh -c 'rm -rf ~/remy/src && mkdir -p ~/remy/src && tar -xzf ~/remy-src.tgz -C ~/remy/src && rm ~/remy-src.tgz'
 
 echo "==> Building on the Sprite"
-x --env "REMY_ANTHROPIC_BASE_URL=${REMY_ANTHROPIC_BASE_URL:-}" -- bash "$HOME_DIR/remy/src/deploy/build-on-sprite.sh"
+x --env "REMY_ANTHROPIC_BASE_URL=${REMY_ANTHROPIC_BASE_URL:-},REMY_TYPESAFE_BASE_URL=${REMY_TYPESAFE_BASE_URL:-},REMY_PINECONE_BASE_URL=${REMY_PINECONE_BASE_URL:-}" -- bash "$HOME_DIR/remy/src/deploy/build-on-sprite.sh"
 
 sprite info -s "$NAME" | grep -E 'URL|Auth'

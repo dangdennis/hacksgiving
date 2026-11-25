@@ -146,6 +146,9 @@ def connect(path=DB_PATH):
         con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
     if "timeline" not in {r[1] for r in con.execute("PRAGMA table_info(shares)")}:
         con.execute("ALTER TABLE shares ADD COLUMN timeline TEXT")   # JSON: what plays when, for the robot
+    for table in ("conversations", "shares"):   # Remy's mood for the reply (JSON, from TypeSafe AI)
+        if "mood" not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN mood TEXT")
     if "account_id" not in {r[1] for r in con.execute("PRAGMA table_info(conversations)")}:
         con.execute("ALTER TABLE conversations ADD COLUMN account_id INTEGER")
     return con

@@ -112,7 +112,7 @@
         const play = el('button', 'ghost', '▶ Play'); play.style.marginTop = '10px';
         play.addEventListener('click', () => {
           const a = el('audio'); a.controls = true; a.src = t.audio; play.replaceWith(a);
-          a.addEventListener('play', () => window.remyRobot?.play(a, null, null));
+          a.addEventListener('play', () => window.remyRobot?.play(a, null, t.mood));
           a.addEventListener('play', () => face.classList.add('talking'));
           for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
           a.play().catch(() => {});
