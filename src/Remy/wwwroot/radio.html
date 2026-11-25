@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remy's Radio</title>
+<style>
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --face:#2b2621; --glow:#f2b33d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --face:#0e0d0c; --glow:#f2b33d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:24px 16px 48px; }
+  a { color:var(--accent2); }
+  h1 { margin:0; font-size:1.6rem; } .sub { color:var(--muted); margin:4px 0 18px; }
+  .set { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; }
+  .readout { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+  .freq { font:700 2.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--glow); background:var(--face); padding:10px 16px; border-radius:10px; min-width:8.5ch; text-align:right; }
+  .station { font-size:1.05rem; min-height:1.5em; } .station small { display:block; color:var(--muted); font-size:.85rem; }
+  .scale { position:relative; height:64px; margin:18px 0 6px; background:var(--face); border-radius:10px; overflow:hidden; cursor:ew-resize; touch-action:none; }
+  .scale .tick { position:absolute; bottom:0; width:1px; background:#8a7f70; }
+  .scale .num { position:absolute; bottom:22px; transform:translateX(-50%); color:#bdb2a2; font:11px ui-monospace, monospace; }
+  .scale .st { position:absolute; top:6px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:var(--accent2); }
+  .scale .st.remy { background:var(--accent); }
+  .needle { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:#ff4d3a; box-shadow:0 0 8px #ff4d3a; }
+  .controls { display:grid; grid-template-columns:auto 1fr; gap:18px; align-items:center; margin-top:14px; }
+  .knob { width:120px; height:120px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #6d6357, #2f2a25 70%); box-shadow:0 6px 14px rgba(0,0,0,.35), inset 0 2px 3px rgba(255,255,255,.15); position:relative; cursor:grab; touch-action:none; outline-offset:4px; }
+  .knob:active { cursor:grabbing; }
+  .knob .notch { position:absolute; left:50%; top:8px; width:6px; height:26px; margin-left:-3px; border-radius:3px; background:var(--glow); transform-origin:3px 52px; }
+  .knob.grabbed { box-shadow:0 0 0 4px var(--accent2), 0 6px 14px rgba(0,0,0,.35); }
+  .buttons { display:flex; flex-wrap:wrap; gap:8px; }
+  button { padding:10px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button.alt { background:var(--card); color:var(--fg); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .hint { color:var(--muted); font-size:.88rem; margin:8px 0 0; }
+  .cam { display:none; margin-top:16px; gap:14px; align-items:flex-start; }
+  .cam.on { display:flex; flex-wrap:wrap; }
+  .cam canvas { width:240px; max-width:100%; border-radius:12px; background:#000; }
+  .cam .state { font-size:.92rem; } .cam .state b { font-weight:600; }
+  video { display:none; }
+  @media (max-width:520px) { .freq { font-size:2rem; } .knob { width:96px; height:96px; } .knob .notch { transform-origin:3px 40px; height:20px; } }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/">&larr; Back to Remy</a></p>
+  <h1>📻 Remy's radio</h1>
+  <p class="sub">Every recording in Remy's library is a station, playing as if it had been on air all along. Remy's own station is at 107.9.</p>
+
+  <section class="set" aria-label="Radio">
+    <div class="readout">
+      <div class="freq" id="freq" aria-live="polite">88.1</div>
+      <div class="station" id="station">Static…</div>
+    </div>
+    <div class="scale" id="scale" role="slider" tabindex="0" aria-label="Tuning dial" aria-valuemin="88" aria-valuemax="108" aria-valuenow="88.1"></div>
+    <div class="controls">
+      <div class="knob" id="knob" tabindex="0" role="slider" aria-label="Tuning knob" aria-valuemin="88" aria-valuemax="108"><div class="notch" id="notch"></div></div>
+      <div>
+        <div class="buttons">
+          <button id="power">Turn on</button>
+          <button id="hand" class="alt">Tune with your hand</button>
+        </div>
+        <p class="hint">Or drag the knob or the dial, scroll, or use the arrow keys (Page Up and Page Down jump 1 MHz).</p>
+      </div>
+    </div>
+    <div class="cam" id="cam">
+      <canvas id="view" width="320" height="240" aria-label="Camera preview"></canvas>
+      <div class="state" id="handState">Starting the camera…</div>
+    </div>
+    <video id="video" playsinline muted></video>
+  </section>
+  <p class="hint">Hand tracking runs in your browser. The camera image never leaves your device.</p>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const MIN = 88.0, MAX = 108.0, REMY = 107.9, WIDTH = 0.6;   // a station is audible within ±0.6 MHz
+let freq = 88.1, stations = [], audio = null;
+
+// ---------- dial ----------
+const scale = $('scale');
+const pct = (f) => ((f - MIN) / (MAX - MIN)) * 100;
+function drawScale() {
+  scale.replaceChildren();
+  for (let f = 88; f <= 108; f += 0.5) {
+    const t = document.createElement('div'); t.className = 'tick';
+    t.style.left = pct(f) + '%'; t.style.height = (f % 2 === 0 ? 18 : 9) + 'px'; scale.append(t);
+    if (f % 2 === 0 && f > 88 && f < 108) { const n = document.createElement('div'); n.className = 'num'; n.style.left = pct(f) + '%'; n.textContent = f; scale.append(n); }
+  }
+  for (const s of [...stations, { freq: REMY, name: 'Remy FM', remy: true }]) {
+    const d = document.createElement('div'); d.className = 'st' + (s.remy ? ' remy' : '');
+    d.style.left = pct(s.freq) + '%'; d.title = `${s.freq.toFixed(1)} ${s.name}`; scale.append(d);
+  }
+  const needle = document.createElement('div'); needle.className = 'needle'; needle.id = 'needle'; scale.append(needle);
+}
+function nearest() {
+  let best = null;
+  for (const s of [...stations, { id: '__remy', freq: REMY, name: 'Remy FM', title: "Remy's last reply" }]) {
+    const d = Math.abs(s.freq - freq);
+    if (!best || d < best.d) best = { ...s, d };
+  }
+  return best;
+}
+function setFreq(f) {
+  freq = Math.min(MAX, Math.max(MIN, Math.round(f * 100) / 100));
+  const shown = (Math.round(freq * 10) / 10).toFixed(1);
+  $('freq').textContent = shown;
+  $('needle').style.left = pct(freq) + '%';
+  $('notch').style.transform = `rotate(${(freq - MIN) * 18}deg)`;
+  for (const el of [scale, $('knob')]) { el.setAttribute('aria-valuenow', shown); }
+  const n = nearest();
+  const st = $('station');
+  if (n && n.d < WIDTH) { st.replaceChildren(n.name); const sm = document.createElement('small'); sm.textContent = n.title; st.append(sm); }
+  else st.textContent = 'Static…';
+  audio?.tune();
+}
+
+// pointer: drag the scale to a point, or turn the knob (360° = 8 MHz)
+scale.addEventListener('pointerdown', (e) => {
+  scale.setPointerCapture(e.pointerId);
+  const move = (ev) => { const r = scale.getBoundingClientRect(); setFreq(MIN + ((ev.clientX - r.left) / r.width) * (MAX - MIN)); };
+  move(e); scale.onpointermove = move; scale.onpointerup = () => { scale.onpointermove = null; };
+});
+const knob = $('knob');
+knob.addEventListener('pointerdown', (e) => {
+  knob.setPointerCapture(e.pointerId);
+  const r = knob.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let last = Math.atan2(e.clientY - cy, e.clientX - cx);
+  knob.onpointermove = (ev) => {
+    const a = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+    let d = a - last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+    last = a; setFreq(freq + d * 8 / (2 * Math.PI));
+  };
+  knob.onpointerup = () => { knob.onpointermove = null; };
+});
+for (const el of [scale, knob]) {
+  el.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 0.1, ArrowUp: 0.1, ArrowLeft: -0.1, ArrowDown: -0.1, PageUp: 1, PageDown: -1 }[e.key];
+    if (step) { e.preventDefault(); setFreq(freq + step); }
+  });
+  el.addEventListener('wheel', (e) => { e.preventDefault(); setFreq(freq + (e.deltaY < 0 ? 0.1 : -0.1)); }, { passive: false });
+}
+
+// ---------- sound: static between stations, stations fading in as you tune ----------
+function makeAudio() {
+  const ctx = new AudioContext();
+  const master = ctx.createGain(); master.gain.value = 0.9;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600;
+  master.connect(hp).connect(lp).connect(ctx.destination);
+
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const data = buf.getChannelData(0); for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+  const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 1800; band.Q.value = 0.6;
+  const hiss = ctx.createGain(); hiss.gain.value = 0;
+  noise.connect(band).connect(hiss).connect(master); noise.start();
+
+  const live = new Map();   // station id -> {el, gain}
+  function channel(s) {
+    if (live.has(s.id)) return live.get(s.id);
+    const el = new Audio(); el.crossOrigin = 'anonymous'; el.loop = true; el.preload = 'auto';
+    el.src = s.id === '__remy' ? remySource() : `/api/station/${encodeURIComponent(s.id)}`;
+    const gain = ctx.createGain(); gain.gain.value = 0;
+    ctx.createMediaElementSource(el).connect(gain).connect(master);
+    const ch = { el, gain, started: false, s };
+    live.set(s.id, ch); return ch;
+  }
+  function remySource() {
+    try { const last = sessionStorage.getItem('remy-last-audio'); if (last) return last; } catch {}
+    return '/api/radio/remy';
+  }
+  function tune() {
+    const n = nearest();
+    const strength = n && n.d < WIDTH ? Math.pow(1 - n.d / WIDTH, 2) : 0;
+    const t = ctx.currentTime;
+    hiss.gain.setTargetAtTime(0.03 + 0.32 * (1 - strength), t, 0.05);
+    for (const [id, ch] of live) {
+      if (!n || id !== n.id || strength === 0) { ch.gain.gain.setTargetAtTime(0, t, 0.05); if (!ch.el.paused) ch.el.pause(); }
+    }
+    if (strength > 0) {
+      const ch = channel(n);
+      ch.gain.gain.setTargetAtTime(strength, t, 0.05);
+      if (ch.el.paused) {
+        // "live": the broadcast has been running all along, so join it mid-way
+        const join = () => { const dur = ch.el.duration || n.seconds || 0; if (dur && n.id !== '__remy') ch.el.currentTime = (Date.now() / 1000) % dur; ch.el.play().catch(() => {}); };
+        if (ch.el.readyState >= 1) join(); else ch.el.addEventListener('loadedmetadata', join, { once: true });
+      }
+    }
+  }
+  return { ctx, tune };
+}
+
+$('power').addEventListener('click', async () => {
+  if (!audio) { audio = makeAudio(); $('power').textContent = 'Turn off'; audio.tune(); return; }
+  if (audio.ctx.state === 'running') { await audio.ctx.suspend(); $('power').textContent = 'Turn on'; }
+  else { await audio.ctx.resume(); $('power').textContent = 'Turn off'; }
+});
+
+// ---------- your hand as the knob (MediaPipe, in the browser) ----------
+// Pinch thumb and index finger to grab; rotate the hand to turn. A quarter turn = 4 MHz.
+$('hand').addEventListener('click', async () => {
+  const btn = $('hand'); btn.disabled = true;
+  const cam = $('cam'), stateEl = $('handState'), view = $('view'), g = view.getContext('2d'), video = $('video');
+  cam.classList.add('on');
+  const say = (html) => { stateEl.innerHTML = html; };
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } }); }
+  catch { say("Couldn't open the camera. You can still use the knob."); btn.disabled = false; return; }
+  video.srcObject = stream; await video.play();
+  say('Loading hand tracking…');
+  let landmarker;
+  try {
+    const { HandLandmarker, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+    const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    landmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate: 'GPU' },
+      runningMode: 'VIDEO', numHands: 1,
+    });
+  } catch (e) { say("Hand tracking didn't load. You can still use the knob."); console.error(e); return; }
+  if (!audio) $('power').click();
+  say('Show your hand, then <b>pinch thumb and index finger</b> and turn your hand like a knob.');
+
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  let grabbed = false, lastAngle = null, smooth = null, lastTs = -1;
+  function frame() {
+    if (video.readyState >= 2) {
+      const ts = performance.now();
+      if (ts !== lastTs) {
+        lastTs = ts;
+        const res = landmarker.detectForVideo(video, ts);
+        g.save(); g.translate(view.width, 0); g.scale(-1, 1);       // mirror, like a mirror
+        g.drawImage(video, 0, 0, view.width, view.height);
+        const hand = res.landmarks?.[0];
+        if (hand) {
+          const size = dist(hand[0], hand[9]) || 1;
+          const pinch = dist(hand[4], hand[8]) / size;
+          if (!grabbed && pinch < 0.33) grabbed = true;
+          else if (grabbed && pinch > 0.45) grabbed = false;
+          // hand roll: angle of wrist -> middle-finger knuckle, smoothed
+          const a = Math.atan2(hand[9].y - hand[0].y, hand[9].x - hand[0].x);
+          smooth = smooth == null ? a : smooth + 0.5 * wrap(a - smooth);
+          if (grabbed && lastAngle != null) setFreq(freq - wrap(smooth - lastAngle) * (4 / (Math.PI / 2)));
+          lastAngle = grabbed ? smooth : null;
+          g.fillStyle = grabbed ? '#4fc3c4' : '#f2b33d';
+          for (const p of hand) { g.beginPath(); g.arc(p.x * view.width, p.y * view.height, 3, 0, 7); g.fill(); }
+        } else { grabbed = false; lastAngle = null; }
+        g.restore();
+        knob.classList.toggle('grabbed', grabbed);
+        say(hand ? (grabbed ? '<b>Holding the knob.</b> Turn your hand to tune; open your fingers to let go.'
+                            : 'Hand found. <b>Pinch thumb and index finger</b> to grab the knob.')
+                 : 'Show your hand to the camera.');
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+});
+const wrap = (d) => { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+// ---------- start ----------
+const r = await fetch('/api/stations'); const d = await r.json();
+stations = d.stations;
+drawScale(); setFreq(stations[0]?.freq ?? 88.1);
+</script>
+</body>
+</html>

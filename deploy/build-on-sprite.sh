@@ -38,6 +38,11 @@ ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/dat
 "$R/venv/bin/python" "$SRC/corpus/align.py"
 "$R/venv/bin/python" "$SRC/corpus/common_words.py"
 
+# hand-tracking model for the radio dial (served by Remy; tracking runs in the visitor's browser)
+mkdir -p "$R/data/models"
+[ -s "$R/data/models/hand_landmarker.task" ] || curl -fsSL -o "$R/data/models/hand_landmarker.task" \
+  https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+
 echo "==> F# build"
 dotnet publish "$SRC/src/Remy" -c Release -o "$R/app.new" -v q -nologo
 rm -rf "$R/app" && mv "$R/app.new" "$R/app"

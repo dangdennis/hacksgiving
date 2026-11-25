@@ -145,6 +145,47 @@ let main args =
         | true, r -> Results.File(r.Mp3, "audio/mpeg")
         | _ -> Results.NotFound())) |> ignore
 
+    // The radio dial (radio.html): every recording is a station, spread across
+    // 88.1-107.5 MHz on odd decimals; Remy's own station is 107.9.
+    let stations () =
+        let srcs = currentLib().Sources |> Array.sortBy _.Id
+        let n = max 1 srcs.Length
+        // short names ("A Christmas Carol"); keep the chapter where several stations would share one
+        let brief (t: string) = (t.Split([| ','; ':'; '(' |], 2)[0]).Trim()
+        let longer (t: string) = (t.Split('(')[0]).Trim().TrimEnd(',', ':')
+        let clash = srcs |> Array.countBy (fun s -> brief s.Title) |> Array.filter (fun (_, c) -> c > 1) |> Array.map fst |> set
+        srcs |> Array.mapi (fun i s ->
+            let raw = 88.1 + (float i + 0.5) * (107.5 - 88.1) / float n
+            let freq = Math.Round((Math.Round((raw - 0.1) / 0.2) * 0.2 + 0.1), 1)
+            let short = if clash.Contains(brief s.Title) then longer s.Title else brief s.Title
+            {| id = s.Id; freq = freq; name = short; title = s.Title
+               seconds = (if s.Words.Length = 0 then 0.0 else Math.Round(s.Words[s.Words.Length - 1].End, 1)) |})
+    app.MapGet("/api/stations", Func<obj>(fun () -> box {| stations = stations (); remy = 107.9 |})) |> ignore
+    app.MapGet("/api/station/{id}", Func<string, IResult>(fun id ->
+        match currentLib().Sources |> Array.tryFind (fun s -> s.Id = id) with
+        | Some s -> Results.File(path = Path.Combine(rawDir, s.Id + ".mp3"), contentType = "audio/mpeg", enableRangeProcessing = true)
+        | None -> Results.NotFound())) |> ignore
+    // Remy FM's default programme (before a visitor has asked anything): a spliced greeting
+    let mutable greeting : (int * byte[]) option = None   // (library size it was made with, mp3)
+    app.MapGet("/api/radio/remy", Func<Threading.Tasks.Task<IResult>>(fun () ->
+        task {
+            let lib = currentLib ()
+            match greeting with
+            | Some (n, mp3) when n = lib.WordCount -> return Results.File(mp3, "audio/mpeg")
+            | _ ->
+                let clips =
+                    lib.Cover "hello my friends this is the radio and I am here with you"
+                    |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
+                if clips.IsEmpty then return Results.NotFound() else
+                let! mp3 = Render.render rawDir clips
+                greeting <- Some (lib.WordCount, mp3)
+                return Results.File(mp3, "audio/mpeg")
+        })) |> ignore
+    // MediaPipe hand model, downloaded once to data/models by the Sprite build
+    app.MapGet("/models/hand_landmarker.task", Func<IResult>(fun () ->
+        let f = Path.Combine(dataDir, "models", "hand_landmarker.task")
+        if File.Exists f then Results.File(f, "application/octet-stream") else Results.NotFound())) |> ignore
+
     // Voice input: forward a recording to the local Whisper service (corpus/stt_server.py).
     let sttUrl = env "REMY_STT_URL" "http://127.0.0.1:8081"
     let stt = new Net.Http.HttpClient(Timeout = TimeSpan.FromSeconds 60.0)

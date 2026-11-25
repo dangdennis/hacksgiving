@@ -26,7 +26,7 @@ let private client =
                             return new NetworkStream(s, true) :> Stream
                         }
                         |> ValueTask<Stream>)
-        new HttpClient(handler, BaseAddress = Uri "http://sprite", Timeout = TimeSpan.FromSeconds 10.0))
+        new HttpClient(handler, BaseAddress = Uri "http://sprite", Timeout = TimeSpan.FromSeconds 30.0))
 
 let available () = File.Exists socketPath
 
@@ -44,21 +44,42 @@ let private delete (name: string) =
         return r.IsSuccessStatusCode
     }
 
-/// Keep the Sprite awake while `work` runs: hold task `name`, renewing it every
-/// few minutes, and delete it when the work ends. A no-op off a Sprite.
+/// Keep the Sprite awake while `work` runs: hold a task, renewing it every few
+/// minutes, and delete it when the work ends. A no-op off a Sprite.
+/// There is no update call, so renewal creates a replacement task under an
+/// alternating name first and only then deletes the old one: the Sprite is never
+/// left without a task, even if the API is slow (it can be while transcribing).
 let keepAwake (name: string) (work: unit -> Task<'T>) : Task<'T> =
     task {
         if not (available ()) then
             return! work ()
         else
-            let expire, renewEvery = TimeSpan.FromMinutes 10.0, TimeSpan.FromMinutes 4.0
+            let expire, renewEvery = TimeSpan.FromMinutes 10.0, TimeSpan.FromMinutes 3.0
+            let mutable held: string option = None
+            let mutable flip = false
             let renew () =
                 task {
-                    try
-                        let! _ = delete name // there is no update call: replace the task
-                        let! ok = create name expire
-                        if not ok then eprintfn $"[sprite] could not hold task {name}"
-                    with e -> eprintfn $"[sprite] task {name}: {e.Message}"
+                    flip <- not flip
+                    let next = if flip then $"{name}-a" else $"{name}-b"
+                    let mutable ok = false
+                    let mutable attempt = 0
+                    while not ok && attempt < 3 do
+                        attempt <- attempt + 1
+                        try
+                            let! _ = delete next // a leftover from an earlier run would make create fail
+                            let! created = create next expire
+                            ok <- created
+                        with e -> eprintfn $"[sprite] task {next}, attempt {attempt}: {e.Message}"
+                    if ok then
+                        match held with
+                        | Some old when old <> next ->
+                            try
+                                let! _ = delete old
+                                ()
+                            with _ -> ()
+                        | _ -> ()
+                        held <- Some next
+                    else eprintfn $"[sprite] could not renew keep-awake task; still holding {held}"
                 }
             use stop = new CancellationTokenSource()
             do! renew ()
@@ -74,6 +95,9 @@ let keepAwake (name: string) (work: unit -> Task<'T>) : Task<'T> =
                 return! work ()
             finally
                 stop.Cancel()
-                renewer.Wait()
-                try (delete name).Wait() with _ -> ()
+                let release () =
+                    try renewer.Wait() with _ -> ()
+                    for n in [ $"{name}-a"; $"{name}-b" ] do
+                        try (delete n).Wait() with _ -> ()
+                release ()
     }
