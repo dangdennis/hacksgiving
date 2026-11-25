@@ -61,6 +61,7 @@ Proactive chapters use at most half the daily chapter budget, so words people ac
 
 - `POST /api/ask {"message", "session_id"?}`: Remy answers the question in spliced audio.
 - `POST /api/say {"message"}`: "repeat after me". Splices the text directly, without Claude.
+- `POST /api/share {"reply_id", "include_question"}`: save a recent reply and get a link, `/r/<id>`. The share page shows the clips, caption, audio and sources, with link-preview tags. Shared replies, including their MP3, are kept in the `shares` table; the question is saved only if the visitor chooses to include it.
 - `GET /api/sources`: the recordings in the library and their licenses.
 - `GET /api/learning`: vocabulary size, words being learned, and words recently learned.
 - `GET /api/stats`: library size, coverage of common English words, per-reply effort, and new words per learned chapter. Shown on the `/stats.html` page.

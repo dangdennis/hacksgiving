@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS replies (          -- how hard Claude worked per repl
   single_clips  INTEGER NOT NULL,         -- clips of one word
   seconds       REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shares (           -- replies a visitor chose to share, at /r/<id>
+  id         TEXT PRIMARY KEY,           -- short random id
+  question   TEXT,                       -- only if the visitor chose to include it
+  caption    TEXT NOT NULL,
+  clips      TEXT NOT NULL,              -- JSON: [{text, source}]
+  audio      BLOB NOT NULL,              -- the MP3
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

@@ -8,9 +8,16 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Anthropic
 open Anthropic.Models.Beta.Messages
+open Remy.Corpus
 
 [<CLIMutable>]
 type AskIn = { message: string; session_id: string }
+
+[<CLIMutable>]
+type ShareIn = { reply_id: string; include_question: bool }
+
+/// A reply kept briefly in memory so the visitor can choose to share it.
+type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[] }
 
 let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj |> Option.defaultValue fallback
 
@@ -36,14 +43,16 @@ let main args =
         | url -> new AnthropicClient(BaseUrl = url, ApiKey = "via-sprites-connector")
 
     let sessions = ConcurrentDictionary<string, Collections.Generic.List<BetaMessageParam> * SemaphoreSlim>()
-    let audio = ConcurrentDictionary<string, byte[]>()
-    let store (mp3: byte[]) =
-        // Keep memory bounded: drop older replies once the cache is full.
-        if audio.Count > 300 then
-            for k in Seq.truncate 100 audio.Keys |> Array.ofSeq do audio.TryRemove k |> ignore
+    let recent = ConcurrentDictionary<string, Recent>()
+    /// Keep a reply for playback and sharing; returns its id. Memory stays bounded:
+    /// older replies are dropped once the cache is full (shared ones live in remy.db).
+    let store (r: Recent) =
+        if recent.Count > 300 then
+            for k in Seq.truncate 100 recent.Keys |> Array.ofSeq do recent.TryRemove k |> ignore
         let id = Guid.NewGuid().ToString("N")
-        audio[id] <- mp3
-        $"/api/audio/{id}"
+        recent[id] <- r
+        id
+    let clipInfo (clips: Clip list) = clips |> List.map (fun c -> { Share.text = c.Text; Share.source = c.Source.Title })
 
     let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist())
 
@@ -88,15 +97,16 @@ let main args =
                     let clock = Diagnostics.Stopwatch.StartNew()
                     let! reply = Agent.respond client lib learner.Wish history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
-                    let mutable audioUrl = null
+                    let mutable replyId = null
                     if not reply.Clips.IsEmpty then
                         let! mp3 = Render.render rawDir reply.Clips
-                        audioUrl <- store mp3
+                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3 }
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
                            note = Option.toObj reply.Note
-                           audio = audioUrl
+                           reply_id = replyId
+                           audio = (if isNull replyId then null else $"/api/audio/{replyId}")
                            clips = reply.Clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
                 with
                 | :? Anthropic.Exceptions.AnthropicRateLimitException ->
@@ -119,15 +129,35 @@ let main args =
             let missing = parts |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
             if clips.IsEmpty then return Results.BadRequest {| error = "none of those words are in the library"; missing = missing |} else
             let! mp3 = Render.render rawDir clips
+            let replyId = store { Question = None; Caption = (clips |> List.map _.Text |> String.concat " "); Clips = clipInfo clips; Mp3 = mp3 }
             return Results.Ok
-                {| audio = store mp3; missing = missing
+                {| audio = $"/api/audio/{replyId}"; reply_id = replyId; missing = missing
                    clips = clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
         })).RequireRateLimiting("say") |> ignore
 
     app.MapGet("/api/audio/{id}", Func<string, IResult>(fun id ->
-        match audio.TryGetValue id with
-        | true, mp3 -> Results.File(mp3, "audio/mpeg")
+        match recent.TryGetValue id with
+        | true, r -> Results.File(r.Mp3, "audio/mpeg")
         | _ -> Results.NotFound())) |> ignore
+
+    // Sharing: save a recent reply and get a link, /r/<id>.
+    app.MapPost("/api/share", Func<ShareIn, IResult>(fun body ->
+        match recent.TryGetValue(if isNull body.reply_id then "" else body.reply_id) with
+        | true, r ->
+            let q = if body.include_question then r.Question else None
+            let id = Share.create q r.Caption r.Clips r.Mp3
+            Results.Ok {| url = $"/r/{id}" |}
+        | _ -> Results.NotFound {| error = "That reply has expired; ask Remy again to share a fresh one." |})).RequireRateLimiting("say") |> ignore
+
+    app.MapGet("/r/{id}", Func<string, IResult>(fun id ->
+        match Share.get id with
+        | Some s -> Results.Content(Share.page s, "text/html; charset=utf-8")
+        | None -> Results.NotFound())) |> ignore
+
+    app.MapGet("/api/share/{id}/audio", Func<string, IResult>(fun id ->
+        match Share.get id with
+        | Some s -> Results.File(s.Audio, "audio/mpeg")
+        | None -> Results.NotFound())) |> ignore
 
     app.Run()
     0
