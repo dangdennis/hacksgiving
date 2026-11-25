@@ -14,7 +14,7 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
    - `find_phrase` lists every recording of an exact phrase, so Claude can choose between voices.
 
    The final answer is structured output: what Remy meant, plus the clip ids in playback order.
-3. **Splicing.** `Render.fs` uses ffmpeg to cut each clip, level it, add static between clips, give the whole thing a radio-like EQ, and encode it as MP3.
+3. **Splicing.** `Render.fs` uses ffmpeg to cut each clip, level it, put Remy's own sounds between clips, give the whole thing a radio-like EQ, and encode it as MP3. The sounds are original, synthesised by ffmpeg (no sound files): radio static, a two-tone beep, a servo whir, a ratchet of clicks, data chatter, a mechanical clunk and a hydraulic hiss between phrases, plus a tuning chirp or a boot-up to open and a power-down whir or servo wind-down to close. They're short and well below the speech level. Each reply's mix is seeded from its clips, so a replayed or shared reply sounds the same while different replies differ. With `REMY_DEV=1`, `GET /api/dev/sounds` plays the whole palette.
 
 | File | What it does |
 |---|---|
