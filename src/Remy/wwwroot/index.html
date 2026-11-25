@@ -64,7 +64,7 @@
     const clips = el('div', 'clips');
     for (const c of data.clips) { const chip = el('span', 'clip', c.text); chip.title = c.source; clips.appendChild(chip); }
     if (data.clips.length) box.appendChild(clips);
-    const meant = el('div', 'meant'); meant.append('What Remy meant: '); meant.appendChild(el('b', null, data.intended));
+    const meant = el('div', 'meant'); meant.append('In plain English: '); meant.appendChild(el('b', null, data.intended));
     box.appendChild(meant);
     if (data.audio) {
       const a = el('audio'); a.controls = true; a.src = data.audio; box.appendChild(a);
