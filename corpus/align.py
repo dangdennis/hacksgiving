@@ -7,9 +7,9 @@ text Whisper recognised is aligned to the audio with a CTC speech model
 finds the best monotonic placement of all letters. A word therefore can't end
 before its last letter has been placed. Deterministic: same audio, same times.
 
-Rewrites data/words/<id>.json in place: each word gets aligned "s"/"e", keeps
-Whisper's times as "ws"/"we", and gets an alignment score "a" (0-1, mean letter
-probability; -1 when the word has no letters, e.g. "1939", and kept Whisper's times).
+Updates the words in data/remy.db: each word gets aligned "s"/"e" (Whisper's
+times stay in "ws"/"we") and an alignment score "a" (0-1, mean letter probability;
+-1 when the word has no letters, e.g. "1939", and keeps Whisper's times).
 Requires: pip install torch transformers numpy
 """
 import json, os, pathlib, subprocess, sys
@@ -22,8 +22,11 @@ MODEL = os.environ.get("ALIGN_MODEL", "facebook/wav2vec2-base-960h")
 SR = 16000
 CHUNK_GAP, CHUNK_MAX = 0.6, 20.0  # split at pauses, keep chunks short
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import db
+
 root = pathlib.Path(__file__).resolve().parent.parent
-raw, words_dir = root / "data" / "raw", root / "data" / "words"
+raw = root / "data" / "raw"
 
 
 def load_16k_mono(path):
@@ -73,14 +76,14 @@ def viterbi(emission, tokens, blank):
     return spans
 
 
-def align_source(path_json, model, processor):
-    d = json.loads(path_json.read_text())
-    if d.get("aligned") == MODEL:
+def align_source(con, source_id, model, processor):
+    row = con.execute("SELECT aligned_by FROM sources WHERE id=?", (source_id,)).fetchone()
+    if row is None or row[0] == MODEL:
         return
-    words = d["words"]
-    for w in words:  # keep Whisper's originals
-        w.setdefault("ws", w["s"]); w.setdefault("we", w["e"])
-    audio = load_16k_mono(raw / f"{d['id']}.mp3")
+    words = db.load_words(con, source_id)
+    for w in words:  # align from Whisper's original times; words that fail keep them
+        w["s"], w["e"], w["a"] = w["ws"], w["we"], -1
+    audio = load_16k_mono(raw / f"{source_id}.mp3")
     vocab = processor.tokenizer.get_vocab()
     blank, sep = vocab["<pad>"], vocab["|"]
 
@@ -131,10 +134,7 @@ def align_source(path_json, model, processor):
             words[i]["e"] = round(lo + (f1 + 1) * sec, 3)
             words[i]["a"] = round(score, 3)
             aligned += 1
-    for w in words:
-        w.setdefault("a", -1)
-    d["aligned"] = MODEL
-    path_json.write_text(json.dumps(d))
+    db.save_alignment(con, source_id, words, MODEL)
     print(f"  aligned {aligned}/{len(words)} words", file=sys.stderr, flush=True)
 
 
@@ -144,13 +144,16 @@ def load_model():
 
 
 def main():
-    model, processor = load_model()
+    con = db.connect()
     only = set(sys.argv[1:])
-    for p in sorted(words_dir.glob("*.json")):
-        if only and p.stem not in only:
-            continue
-        print("align", p.stem, file=sys.stderr, flush=True)
-        align_source(p, model, processor)
+    todo = [r[0] for r in con.execute("SELECT id FROM sources WHERE aligned_by IS NOT ? ORDER BY id", (MODEL,))
+            if not only or r[0] in only]
+    if not todo:
+        return
+    model, processor = load_model()
+    for source_id in todo:
+        print("align", source_id, file=sys.stderr, flush=True)
+        align_source(con, source_id, model, processor)
 
 
 if __name__ == "__main__":

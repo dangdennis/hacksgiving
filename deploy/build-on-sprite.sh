@@ -4,8 +4,8 @@
 #
 # Layout on the Sprite:
 #   ~/remy/src    source tree (replaced on every deploy)
-#   ~/remy/data   clip library: raw/*.mp3, words/*.json, words/*.energy, plus chapters Remy
-#                 learned (learned.json) and the wishlist (wishlist.json); kept between deploys
+#   ~/remy/data   raw/*.mp3 audio and remy.db (SQLite: recordings, words, loudness,
+#                 wishlist, learned chapters); kept between deploys
 #   ~/remy/venv   Python env for Whisper
 #   ~/remy/app    published F# binary
 set -euo pipefail
@@ -31,6 +31,7 @@ fi
 echo "==> Clip library"
 mkdir -p "$R/data"
 ln -sfn "$R/data" "$SRC/data"           # the corpus scripts write to <repo>/data
+"$R/venv/bin/python" "$SRC/corpus/db.py" migrate   # one-time import of older JSON data
 "$R/venv/bin/python" "$SRC/corpus/fetch.py"
 "$R/venv/bin/python" "$SRC/corpus/transcribe.py"
 "$R/venv/bin/python" "$SRC/corpus/align.py"

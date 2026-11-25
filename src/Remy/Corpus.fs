@@ -5,7 +5,6 @@ module Remy.Corpus
 open System
 open System.Collections.Generic
 open System.IO
-open System.Text.Json
 open System.Text.RegularExpressions
 
 /// Prob: Whisper's confidence in the word. Align: forced-alignment score (0-1), or -1 if not aligned.
@@ -122,54 +121,55 @@ type Library(sources: Source[]) =
             (if i = c.First then "[" else "") + ws[i].Text + (if i = c.Last then "]" else "") ]
         |> String.concat " "
 
-/// RMS loudness per 10 ms frame, cached next to the transcript as <id>.energy.
-let private energy (rawDir: string) (wordsDir: string) (id: string) : float32[] =
-    let cache = Path.Combine(wordsDir, id + ".energy")
-    if File.Exists cache then
-        let b = File.ReadAllBytes cache
-        Array.init (b.Length / 4) (fun i -> BitConverter.ToSingle(b, i * 4))
-    else
-        let psi = Diagnostics.ProcessStartInfo("ffmpeg", RedirectStandardOutput = true, RedirectStandardError = true)
-        for a in [ "-nostdin"; "-v"; "error"; "-i"; Path.Combine(rawDir, id + ".mp3"); "-f"; "s16le"; "-ac"; "1"; "-ar"; "16000"; "-" ] do
-            psi.ArgumentList.Add a
-        use p = Diagnostics.Process.Start psi
-        use ms = new MemoryStream()
-        p.StandardOutput.BaseStream.CopyTo ms
-        p.WaitForExit()
-        let pcm = ms.ToArray()
-        let samples = pcm.Length / 2
-        let per = 160 // 10 ms at 16 kHz
-        let frames =
-            Array.init (samples / per) (fun f ->
-                let mutable acc = 0.0
-                for k in 0 .. per - 1 do
-                    let v = float (BitConverter.ToInt16(pcm, (f * per + k) * 2)) / 32768.0
-                    acc <- acc + v * v
-                float32 (sqrt (acc / float per)))
-        let bytes = Array.zeroCreate<byte> (frames.Length * 4)
-        frames |> Array.iteri (fun i v -> BitConverter.GetBytes(v).CopyTo(bytes, i * 4))
-        File.WriteAllBytes(cache, bytes)
-        frames
+/// RMS loudness per 10 ms frame, computed with ffmpeg on first load and cached
+/// in the energy table.
+let private energy (con: Microsoft.Data.Sqlite.SqliteConnection) (rawDir: string) (id: string) : float32[] =
+    let cached = Db.query con "SELECT frames FROM energy WHERE source_id=$id" [ "$id", box id ] (fun r -> r.GetFieldValue<byte[]> 0)
+    let bytes =
+        match cached with
+        | b :: _ -> b
+        | [] ->
+            let psi = Diagnostics.ProcessStartInfo("ffmpeg", RedirectStandardOutput = true, RedirectStandardError = true)
+            for a in [ "-nostdin"; "-v"; "error"; "-i"; Path.Combine(rawDir, id + ".mp3"); "-f"; "s16le"; "-ac"; "1"; "-ar"; "16000"; "-" ] do
+                psi.ArgumentList.Add a
+            use p = Diagnostics.Process.Start psi
+            use ms = new MemoryStream()
+            p.StandardOutput.BaseStream.CopyTo ms
+            p.WaitForExit()
+            let pcm = ms.ToArray()
+            let per = 160 // 10 ms at 16 kHz
+            let frames =
+                Array.init (pcm.Length / 2 / per) (fun f ->
+                    let mutable acc = 0.0
+                    for k in 0 .. per - 1 do
+                        let v = float (BitConverter.ToInt16(pcm, (f * per + k) * 2)) / 32768.0
+                        acc <- acc + v * v
+                    float32 (sqrt (acc / float per)))
+            let b = Array.zeroCreate<byte> (frames.Length * 4)
+            frames |> Array.iteri (fun i v -> BitConverter.GetBytes(v).CopyTo(b, i * 4))
+            Db.exec con "INSERT OR REPLACE INTO energy(source_id, frames) VALUES ($id, $f)" [ "$id", box id; "$f", box b ]
+            b
+    Array.init (bytes.Length / 4) (fun i -> BitConverter.ToSingle(bytes, i * 4))
 
-let load (rawDir: string) (wordsDir: string) =
+/// Load every recording and its words from data/remy.db.
+let load (rawDir: string) =
+    use con = Db.openConn ()
+    let heads =
+        Db.query con "SELECT id, title, license FROM sources ORDER BY id" []
+            (fun r -> r.GetString 0, r.GetString 1, r.GetString 2)
     let sources =
-        Directory.GetFiles(wordsDir, "*.json")
-        |> Array.sort
-        |> Array.map (fun path ->
-            use doc = JsonDocument.Parse(File.ReadAllText path)
-            let r = doc.RootElement
+        [| for id, title, license in heads do
             let words =
-                [| for w in r.GetProperty("words").EnumerateArray() do
-                    let text = w.GetProperty("w").GetString()
-                    { Text = text
-                      Norm = tokenize text |> String.concat ""
-                      Start = w.GetProperty("s").GetDouble()
-                      End = w.GetProperty("e").GetDouble()
-                      Prob = w.GetProperty("p").GetDouble()
-                      Align = match w.TryGetProperty "a" with | true, a -> a.GetDouble() | _ -> -1.0 } |]
-            { Id = r.GetProperty("id").GetString()
-              Title = r.GetProperty("title").GetString()
-              License = r.GetProperty("license").GetString()
-              Words = words
-              Energy = energy rawDir wordsDir (r.GetProperty("id").GetString()) })
+                Db.query con "SELECT w, s, e, p, a FROM words WHERE source_id=$id ORDER BY idx" [ "$id", box id ]
+                    (fun r ->
+                        let text = r.GetString 0
+                        { Text = text
+                          Norm = tokenize text |> String.concat ""
+                          Start = r.GetDouble 1
+                          End = r.GetDouble 2
+                          Prob = r.GetDouble 3
+                          Align = r.GetDouble 4 })
+                |> Array.ofList
+            if words.Length > 0 && File.Exists(Path.Combine(rawDir, id + ".mp3")) then
+                yield { Id = id; Title = title; License = license; Words = words; Energy = energy con rawDir id } |]
     Library sources

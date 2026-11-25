@@ -7,6 +7,8 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 ## How it works
 
 1. **The clip library.** `corpus/fetch.py` downloads the recordings listed in `corpus/sources.json` from the Internet Archive. `corpus/transcribe.py` transcribes them with Whisper (faster-whisper), keeping a timestamp for every word. Any run of consecutive words in one recording is a usable clip.
+
+   Everything except the audio lives in one SQLite database, `data/remy.db` (schema in `corpus/db.py`): recordings, every word with its timestamps and scores, each recording's loudness, the wishlist, and the chapters Remy has learned. The Python corpus tools and the F# app share it, in WAL mode, so the learner can write while Remy serves. The MP3s stay in `data/raw/`, because ffmpeg cuts from files.
 2. **Claude writes the reply.** Claude decides what Remy wants to say, but it can only say it with words that were really recorded. It searches the library with two tools until the reply works with what exists:
    - `cover_text` splits a sentence into the longest phrases the library has, and lists the words it doesn't have.
    - `find_phrase` lists every recording of an exact phrase, so Claude can choose between voices.
@@ -24,7 +26,7 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 
 ### Remy learns new words
 
-When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (`data/wishlist.json`). Every 10 minutes, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
+When Claude wants a word the library doesn't have, `cover_text` reports it missing, and Remy adds it to a wishlist (the `wishes` table). Every 10 minutes, a background learner agent (`src/Remy/Learner.fs`) takes the most-wanted words and asks Claude which public-domain books and chapters are likely to contain them. For example, "turkey" is in *A Christmas Carol*, Stave 5. It then uses three tools, all backed by `corpus/ingest.py`:
 
 - `search_librivox` searches LibriVox audiobooks on the Internet Archive.
 - `list_sections` lists a book's chapters and their lengths.

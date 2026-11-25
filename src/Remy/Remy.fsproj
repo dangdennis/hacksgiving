@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Db.fs" />
     <Compile Include="Corpus.fs" />
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.13.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 
 </Project>

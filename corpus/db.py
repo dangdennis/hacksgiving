@@ -1,0 +1,156 @@
+"""Remy's clip library database: data/remy.db (SQLite, WAL mode).
+
+Shared by the Python corpus tools and the F# app. Audio stays as files in
+data/raw/<source_id>.mp3; everything else lives here.
+
+  python corpus/db.py migrate   import legacy data/words/*.json, *.energy and
+                                data/wishlist.json / data/learned.json (idempotent)
+"""
+import array, json, pathlib, sqlite3, sys, time
+
+root = pathlib.Path(__file__).resolve().parent.parent
+DB_PATH = root / "data" / "remy.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (
+  id         TEXT PRIMARY KEY,           -- also the mp3 name: data/raw/<id>.mp3
+  title      TEXT NOT NULL,
+  license    TEXT NOT NULL,
+  origin     TEXT NOT NULL DEFAULT 'seed',  -- 'seed' (corpus/sources.json) or 'learned'
+  item       TEXT,                       -- Internet Archive item, for learned chapters
+  file       TEXT,
+  minutes    REAL,
+  aligned_by TEXT,                       -- forced-alignment model, NULL if not aligned yet
+  added_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS words (
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  idx       INTEGER NOT NULL,            -- position in the recording
+  w         TEXT NOT NULL,               -- word as transcribed, with punctuation
+  s REAL NOT NULL, e REAL NOT NULL,      -- start/end seconds (aligned when aligned_by is set)
+  p REAL NOT NULL,                       -- Whisper's confidence
+  ws REAL, we REAL,                      -- Whisper's original start/end
+  a REAL NOT NULL DEFAULT -1,            -- alignment score 0-1, -1 if not aligned
+  PRIMARY KEY (source_id, idx)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS energy (
+  source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+  frames    BLOB NOT NULL                -- float32 little-endian RMS per 10 ms
+);
+CREATE TABLE IF NOT EXISTS wishes (
+  word         TEXT PRIMARY KEY,
+  asked        INTEGER NOT NULL DEFAULT 1,
+  tries        INTEGER NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'wanted',   -- wanted | learning | learned | gave_up
+  learned_from TEXT,
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS ingests (
+  source_id      TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+  targets        TEXT NOT NULL,          -- JSON list of words the learner was looking for
+  found          TEXT NOT NULL,          -- JSON list of those it found
+  new_word_count INTEGER NOT NULL,
+  at             TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS learned_words (
+  word      TEXT NOT NULL,
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  at        TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (word, source_id)
+);
+"""
+
+
+def connect(path=DB_PATH):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=30)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA busy_timeout=30000")
+    con.executescript(SCHEMA)
+    return con
+
+
+def has_source(con, source_id):
+    return con.execute("SELECT 1 FROM sources WHERE id=?", (source_id,)).fetchone() is not None
+
+
+def save_transcript(con, source_id, title, license, words, origin="seed", item=None, file=None, minutes=None):
+    """Insert a freshly transcribed recording. words: [{"w","s","e","p"}]."""
+    with con:
+        con.execute("DELETE FROM sources WHERE id=?", (source_id,))
+        con.execute("INSERT INTO sources(id,title,license,origin,item,file,minutes) VALUES (?,?,?,?,?,?,?)",
+                    (source_id, title, license, origin, item, file, minutes))
+        con.executemany(
+            "INSERT INTO words(source_id,idx,w,s,e,p,ws,we,a) VALUES (?,?,?,?,?,?,?,?,?)",
+            [(source_id, i, w["w"], w["s"], w["e"], w["p"], w.get("ws", w["s"]), w.get("we", w["e"]), w.get("a", -1))
+             for i, w in enumerate(words)])
+
+
+def load_words(con, source_id):
+    rows = con.execute("SELECT w,s,e,p,ws,we,a FROM words WHERE source_id=? ORDER BY idx", (source_id,))
+    return [dict(zip(("w", "s", "e", "p", "ws", "we", "a"), r)) for r in rows]
+
+
+def save_alignment(con, source_id, words, model):
+    with con:
+        con.executemany("UPDATE words SET s=?, e=?, a=? WHERE source_id=? AND idx=?",
+                        [(w["s"], w["e"], w["a"], source_id, i) for i, w in enumerate(words)])
+        con.execute("UPDATE sources SET aligned_by=? WHERE id=?", (model, source_id))
+
+
+def migrate(con):
+    """Import the JSON files earlier versions wrote. Safe to run repeatedly."""
+    words_dir = root / "data" / "words"
+    imported = 0
+    for p in sorted(words_dir.glob("*.json")) if words_dir.exists() else []:
+        d = json.loads(p.read_text())
+        if has_source(con, d["id"]):
+            continue
+        save_transcript(con, d["id"], d["title"], d["license"], d["words"],
+                        origin="learned" if d["id"].startswith("lv-") else "seed")
+        if d.get("aligned"):
+            with con:
+                con.execute("UPDATE sources SET aligned_by=? WHERE id=?", (d["aligned"], d["id"]))
+        e = p.with_suffix(".energy")
+        if e.exists():
+            with con:
+                con.execute("INSERT OR REPLACE INTO energy VALUES (?,?)", (d["id"], e.read_bytes()))
+        imported += 1
+    wl = root / "data" / "wishlist.json"
+    if wl.exists():
+        with con:
+            for w in json.loads(wl.read_text()):
+                con.execute("INSERT OR IGNORE INTO wishes(word,asked,tries,status,learned_from) VALUES (?,?,?,?,?)",
+                            (w["Word"], w["Count"], w["Tries"], w["Status"], w.get("LearnedFrom")))
+    ll = root / "data" / "learned.json"
+    if ll.exists():
+        with con:
+            for r in json.loads(ll.read_text()):
+                if has_source(con, r["id"]):
+                    con.execute("UPDATE sources SET item=?, file=?, minutes=? WHERE id=?",
+                                (r.get("item"), r.get("file"), r.get("minutes"), r["id"]))
+                    con.execute("INSERT OR IGNORE INTO ingests(source_id,targets,found,new_word_count) VALUES (?,?,?,?)",
+                                (r["id"], json.dumps(r.get("found", []) + r.get("not_found", [])),
+                                 json.dumps(r.get("found", [])), r.get("new_word_count", 0)))
+                    for w in r.get("found", []):
+                        con.execute("INSERT OR IGNORE INTO learned_words(word,source_id) VALUES (?,?)", (w, r["id"]))
+    # Move the imported files aside so nothing reads stale copies.
+    legacy = root / "data" / "legacy"
+    for f in [*(words_dir.glob("*.json") if words_dir.exists() else []), *(words_dir.glob("*.energy") if words_dir.exists() else []), wl, ll]:
+        if f.exists():
+            legacy.mkdir(parents=True, exist_ok=True)
+            f.rename(legacy / f.name)
+    if words_dir.exists() and not any(words_dir.iterdir()):
+        words_dir.rmdir()
+    return imported
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["migrate"]:
+        con = connect()
+        n = migrate(con)
+        total = con.execute("SELECT count(*), (SELECT count(*) FROM words) FROM sources").fetchone()
+        print(f"imported {n} recording(s); database has {total[0]} recordings, {total[1]} words", file=sys.stderr)
+    else:
+        print(__doc__, file=sys.stderr)

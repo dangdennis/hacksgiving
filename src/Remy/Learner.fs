@@ -28,61 +28,55 @@ let maxTries = 3
 let python = Environment.GetEnvironmentVariable "REMY_PYTHON" |> Option.ofObj |> Option.defaultValue "python3"
 let ingestScript = Environment.GetEnvironmentVariable "REMY_INGEST" |> Option.ofObj |> Option.defaultValue "corpus/ingest.py"
 
-type WishStatus = Wanted | Learning | Learned | GaveUp
-
-[<CLIMutable>]
-type Wish = { Word: string; mutable Count: int; mutable Tries: int; mutable Status: string; mutable LearnedFrom: string; mutable Updated: DateTime }
-
-type LearnedEvent = { Word: string; Source: string; At: DateTime }
-
-/// The wishlist, persisted as data/wishlist.json.
-type Wishlist(path: string) =
-    let gate = obj ()
-    let items =
-        try
-            if File.Exists path then
-                JsonSerializer.Deserialize<Wish[]>(File.ReadAllText path) |> Array.map (fun w -> w.Word, w) |> dict |> Dictionary
-            else Dictionary()
-        with _ -> Dictionary()
-    let save () =
-        let tmp = path + ".tmp"
-        File.WriteAllText(tmp, JsonSerializer.Serialize(items.Values |> Seq.toArray))
-        File.Move(tmp, path, true)
+/// The wishlist: the wishes table in data/remy.db.
+/// status is wanted | learning | learned | gave_up.
+type Wishlist() =
+    do
+        // a job interrupted by a restart leaves words marked "learning"
+        use con = Db.openConn ()
+        Db.exec con "UPDATE wishes SET status='wanted' WHERE status='learning'" []
 
     member _.Add(words: string list) =
-        lock gate (fun () ->
+        let words = words |> List.filter (fun w -> w.Length >= 2 && w.Length <= 20 && w |> Seq.forall (fun c -> Char.IsLetter c || c = '\''))
+        if not words.IsEmpty then
+            use con = Db.openConn ()
+            let full = Db.query con "SELECT count(*) FROM wishes" [] (fun r -> r.GetInt64 0) |> List.head >= 2000L
             for w in words do
-                if w.Length >= 2 && w.Length <= 20 && w |> Seq.forall (fun c -> Char.IsLetter c || c = '\'') then
-                    match items.TryGetValue w with
-                    | true, x -> x.Count <- x.Count + 1; x.Updated <- DateTime.UtcNow
-                    | _ when items.Count < 2000 ->
-                        items[w] <- { Word = w; Count = 1; Tries = 0; Status = "wanted"; LearnedFrom = null; Updated = DateTime.UtcNow }
-                    | _ -> ()
-            save ())
+                if full then
+                    Db.exec con "UPDATE wishes SET asked=asked+1, updated_at=datetime('now') WHERE word=$w" [ "$w", box w ]
+                else
+                    Db.exec con
+                        "INSERT INTO wishes(word) VALUES ($w) ON CONFLICT(word) DO UPDATE SET asked=asked+1, updated_at=datetime('now')"
+                        [ "$w", box w ]
 
     /// Most-wanted words still worth trying.
     member _.Next(n: int) =
-        lock gate (fun () ->
-            items.Values
-            |> Seq.filter (fun w -> w.Status = "wanted" && w.Tries < maxTries)
-            |> Seq.sortByDescending (fun w -> w.Count, w.Updated)
-            |> Seq.truncate n
-            |> Seq.map (fun w -> w.Word)
-            |> List.ofSeq)
+        use con = Db.openConn ()
+        Db.query con "SELECT word FROM wishes WHERE status='wanted' AND tries<$max ORDER BY asked DESC, updated_at DESC LIMIT $n"
+            [ "$max", box maxTries; "$n", box n ] (fun r -> r.GetString 0)
 
     member _.Set(word: string, status: string, ?from: string, ?tried: bool) =
-        lock gate (fun () ->
-            match items.TryGetValue word with
-            | true, w ->
-                w.Status <- status
-                w.Updated <- DateTime.UtcNow
-                if defaultArg tried false then w.Tries <- w.Tries + 1
-                if w.Status = "wanted" && w.Tries >= maxTries then w.Status <- "gave_up"
-                from |> Option.iter (fun f -> w.LearnedFrom <- f)
-            | _ -> ()
-            save ())
+        use con = Db.openConn ()
+        Db.exec con
+            "UPDATE wishes SET status=$s, learned_from=coalesce($f, learned_from), tries=tries+$t, updated_at=datetime('now') WHERE word=$w"
+            [ "$s", box status; "$f", box (Option.toObj from); "$t", box (if defaultArg tried false then 1 else 0); "$w", box word ]
+        Db.exec con "UPDATE wishes SET status='gave_up' WHERE status='wanted' AND tries>=$max" [ "$max", box maxTries ]
 
-    member _.Snapshot() = lock gate (fun () -> items.Values |> Seq.map id |> Seq.toArray)
+    member _.Wanted(n: int) =
+        use con = Db.openConn ()
+        Db.query con "SELECT word, asked FROM wishes WHERE status='wanted' ORDER BY asked DESC, updated_at DESC LIMIT $n"
+            [ "$n", box n ] (fun r -> {| word = r.GetString 0; asked = r.GetInt32 1 |})
+
+    /// Record that `word` can now be said, from `sourceId`.
+    member _.Learned(word: string, sourceId: string) =
+        use con = Db.openConn ()
+        Db.exec con "INSERT OR IGNORE INTO learned_words(word, source_id) VALUES ($w, $s)" [ "$w", box word; "$s", box sourceId ]
+
+    member _.RecentlyLearned(n: int) =
+        use con = Db.openConn ()
+        Db.query con
+            "SELECT lw.word, s.title FROM learned_words lw JOIN sources s ON s.id = lw.source_id ORDER BY lw.at DESC LIMIT $n"
+            [ "$n", box n ] (fun r -> {| word = r.GetString 0; source = r.GetString 1 |})
 
 // ---------- running corpus/ingest.py ----------
 
@@ -150,7 +144,6 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
     let mutable day = DateTime.UtcNow.Date
     let mutable current: string list = []
     let mutable lastRun = DateTime.MinValue
-    let recent = List<LearnedEvent>()
     let log (s: string) = printfn $"[learner] {s}"
 
     let libraryHours () = getLib().Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
@@ -218,10 +211,9 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
         words |> List.filter (fun w -> not (knows w)) |> function [] -> () | ws -> wishes.Add ws
 
     member _.Status() =
-        let all = wishes.Snapshot()
         {| learning = current
-           wanted = all |> Array.filter (fun w -> w.Status = "wanted") |> Array.sortByDescending _.Count |> Array.truncate 8 |> Array.map (fun w -> {| word = w.Word; asked = w.Count |})
-           learned = lock recent (fun () -> recent |> Seq.rev |> Seq.truncate 10 |> Seq.map (fun e -> {| word = e.Word; source = e.Source |}) |> Seq.toArray)
+           wanted = wishes.Wanted 8
+           learned = wishes.RecentlyLearned 10
            vocabulary = getLib().VocabularySize
            recordings = getLib().Sources.Length
            hours = Math.Round(libraryHours (), 1) |}
@@ -257,7 +249,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                                     match lib.Find([| w |], 1) with
                                     | c :: _ ->
                                         wishes.Set(w, "learned", c.Source.Title)
-                                        lock recent (fun () -> recent.Add { Word = w; Source = c.Source.Title; At = DateTime.UtcNow })
+                                        wishes.Learned(w, c.Source.Id)
                                     | [] -> wishes.Set(w, "wanted", tried = true)
                                 current <- []
                 with

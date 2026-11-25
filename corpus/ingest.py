@@ -11,9 +11,11 @@ Every command prints one JSON object or list on stdout; errors are {"error": ...
 """
 import hashlib, json, os, pathlib, re, sys, urllib.parse, urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import db
+
 root = pathlib.Path(__file__).resolve().parent.parent
-raw, words_dir = root / "data" / "raw", root / "data" / "words"
-learned_log = root / "data" / "learned.json"
+raw = root / "data" / "raw"
 MAX_MINUTES = float(os.environ.get("REMY_LEARN_MAX_SECTION_MINUTES", "35"))
 UA = {"User-Agent": "remy-clip-library/1.0"}
 
@@ -85,14 +87,10 @@ def cmd_sections(item):
     }
 
 
-def known_vocabulary():
+def known_vocabulary(con):
     vocab = set()
-    for p in words_dir.glob("*.json"):
-        try:
-            for w in json.loads(p.read_text())["words"]:
-                vocab.update(tokenize(w["w"]))
-        except (ValueError, KeyError):
-            pass
+    for (w,) in con.execute("SELECT DISTINCT lower(w) FROM words"):
+        vocab.update(tokenize(w))
     return vocab
 
 
@@ -106,12 +104,13 @@ def cmd_add(item, file, targets):
         raise ValueError(f"section is {mins} min; the limit is {MAX_MINUTES:g} min. Pick a shorter one.")
     slug = re.sub(r"[^A-Za-z0-9-]+", "-", item)[:40].strip("-")
     source_id = f"lv-{slug}-{hashlib.sha1(file.encode()).hexdigest()[:6]}"
-    if (words_dir / f"{source_id}.json").exists():
+    con = db.connect()
+    if db.has_source(con, source_id):
         raise ValueError("already in the library")
     book = meta["metadata"].get("title") or item
     title = f"{book}: {section.get('title') or file} (LibriVox)"
 
-    before = known_vocabulary()
+    before = known_vocabulary(con)
     raw.mkdir(parents=True, exist_ok=True)
     url = f"https://archive.org/download/{item}/{urllib.parse.quote(file)}"
     tmp = raw / f"{source_id}.mp3.part"
@@ -120,23 +119,23 @@ def cmd_add(item, file, targets):
             f.write(chunk)
     tmp.rename(raw / f"{source_id}.mp3")
 
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import transcribe, align
-    n = transcribe.transcribe(transcribe.load_model(), source_id, title, "Public domain (LibriVox)")
+    n = transcribe.transcribe(transcribe.load_model(), con, source_id, title, "Public domain (LibriVox)",
+                              origin="learned", item=item, file=file, minutes=mins)
     model, processor = align.load_model()
-    align.align_source(words_dir / f"{source_id}.json", model, processor)
+    align.align_source(con, source_id, model, processor)
 
-    words = json.loads((words_dir / f"{source_id}.json").read_text())["words"]
-    heard = {t for w in words for t in tokenize(w["w"])}
-    targets = [t for t in (tokenize(" ".join(targets))) if t]
+    heard = {t for w in db.load_words(con, source_id) for t in tokenize(w["w"])}
+    targets = [t for t in tokenize(" ".join(targets)) if t]
+    found = [t for t in targets if t in heard]
     new = sorted(heard - before)
-    result = {"id": source_id, "title": title, "minutes": mins, "words": n,
-              "found": [t for t in targets if t in heard], "not_found": [t for t in targets if t not in heard],
-              "new_word_count": len(new), "new_words_sample": new[:40]}
-    log = json.loads(learned_log.read_text()) if learned_log.exists() else []
-    log.append({**result, "item": item, "file": file})
-    learned_log.write_text(json.dumps(log, indent=1))
-    return result
+    with con:
+        con.execute("INSERT OR REPLACE INTO ingests(source_id,targets,found,new_word_count) VALUES (?,?,?,?)",
+                    (source_id, json.dumps(targets), json.dumps(found), len(new)))
+        con.executemany("INSERT OR IGNORE INTO learned_words(word,source_id) VALUES (?,?)", [(w, source_id) for w in found])
+    return {"id": source_id, "title": title, "minutes": mins, "words": n,
+            "found": found, "not_found": [t for t in targets if t not in heard],
+            "new_word_count": len(new), "new_words_sample": new[:40]}
 
 
 def main(argv):

@@ -17,12 +17,13 @@ let env name fallback = Environment.GetEnvironmentVariable name |> Option.ofObj 
 [<EntryPoint>]
 let main args =
     let dataDir = env "REMY_DATA" (Path.Combine(Directory.GetCurrentDirectory(), "data"))
-    let rawDir, wordsDir = Path.Combine(dataDir, "raw"), Path.Combine(dataDir, "words")
+    let rawDir = Path.Combine(dataDir, "raw")
+    Db.path <- Path.Combine(dataDir, "remy.db")
     // The library is swapped for a fresh one whenever Remy learns new recordings.
-    let mutable library = Corpus.load rawDir wordsDir
+    let mutable library = Corpus.load rawDir
     let currentLib () = Volatile.Read &library
     let reload () =
-        let fresh = Corpus.load rawDir wordsDir
+        let fresh = Corpus.load rawDir
         Volatile.Write(&library, fresh)
         printfn $"Reloaded library: {fresh.Sources.Length} recordings, {fresh.VocabularySize} distinct words."
     printfn $"Loaded {currentLib().Sources.Length} recordings, {currentLib().WordCount} words, {currentLib().VocabularySize} distinct."
@@ -44,7 +45,7 @@ let main args =
         audio[id] <- mp3
         $"/api/audio/{id}"
 
-    let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist(Path.Combine(dataDir, "wishlist.json")))
+    let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist())
 
     let builder = WebApplication.CreateBuilder(args)
     RateLimits.add builder.Services
