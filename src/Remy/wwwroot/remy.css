@@ -1,0 +1,38 @@
+/* Remy's shared look: one dark stage across every page.
+   Pages link this first, then add their own rules. */
+:root {
+  --stage:#0e0f13;            /* the 3D scene's background colour (before tone mapping) */
+  --bg:#010203;               /* what --stage looks like once the scene has tone-mapped it */
+  --fg:#f1ece2; --muted:#9a968c; --card:#14161b; --line:#2b2e37; --chip:#22252d;
+  --accent:#ff8a3d; --accent2:#6fd3d0; --on-accent:#1a0f06; --on-accent2:#06201f;
+  --face:#0a0b0e; --glow:#f2b33d; --fill:#6fd3d0; --track:#1c3a39;
+  --display:"Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  color-scheme:dark;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+a { color:var(--accent2); }
+h1, h2 { font-family:var(--display); font-weight:600; letter-spacing:.005em; }
+h1 { font-size:2rem; line-height:1.15; }
+[hidden] { display:none !important; }
+::selection { background:color-mix(in srgb, var(--accent) 45%, transparent); }
+:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+
+/* the bar at the top of every page */
+.topnav { display:flex; align-items:center; gap:6px 18px; flex-wrap:wrap; font-size:.9rem; padding:14px 20px; max-width:1100px; margin:0 auto; }
+.topnav .name { font:600 1.35rem/1 var(--display); letter-spacing:.02em; margin-right:auto; color:var(--fg); opacity:1; }
+.topnav a { color:var(--fg); opacity:.7; text-decoration:none; transition:opacity .2s; }
+.topnav a:hover, .topnav a[aria-current="page"] { opacity:1; }
+.topnav a[aria-current="page"]:not(.name) { text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:6px; text-decoration-thickness:2px; }
+
+/* a robot's stage: a quiet pulse until the robot is ready, then it fades in */
+.stage { position:relative; }
+.stage:not(.ready)::before { content:''; position:absolute; inset:0; margin:auto; width:120px; height:120px; border-radius:50%;
+  background:radial-gradient(circle, rgba(255,138,61,.35), rgba(255,138,61,0) 70%); animation:stage-wait 1.6s ease-in-out infinite alternate; }
+.stage canvas { opacity:0; transition:opacity .7s ease; }
+.stage.ready canvas { opacity:1; }
+.stage.leaving canvas { opacity:0; transition-duration:.25s; }
+@keyframes stage-wait { from { transform:scale(.7); opacity:.4; } to { transform:scale(1.15); opacity:1; } }
+
+@media (max-width:520px) { .topnav { padding:12px 14px; font-size:.84rem; gap:6px 12px; } h1 { font-size:1.7rem; } }
+@media (prefers-reduced-motion: reduce) { .stage canvas { transition:none; } .stage:not(.ready)::before { animation:none; } }

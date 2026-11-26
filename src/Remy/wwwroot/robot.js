@@ -560,6 +560,7 @@ export async function createRobot(container, spec, opts = {}) {
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.classList.remove('ready', 'leaving');
   container.replaceChildren(renderer.domElement);
   renderer.domElement.style.display = 'block'; renderer.domElement.style.borderRadius = 'inherit';
 
@@ -769,8 +770,10 @@ export async function createRobot(container, spec, opts = {}) {
 
     controls.update();
     composer.render();
+    if (!shownOnce) { shownOnce = true; container.classList.add('ready'); }   // the page fades the canvas in (remy.css)
     raf = requestAnimationFrame(frame);
   }
+  let shownOnce = false;
   let raf = requestAnimationFrame(frame);
 
   function resize() {

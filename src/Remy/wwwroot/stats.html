@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Remy's Library</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#010203">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/remy.css">
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --fill:#1c7c7d; --track:#cfe5e5; --line:#ddd3c2; --chip:#efe6d6; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --fill:#4fc3c4; --track:#20403f; --line:#38342d; --chip:#2b2823; } }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
-  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
-  a { color:var(--fill); }
-  h1 { margin:0 0 4px; font-size:1.6rem; }
+  main { max-width:860px; margin:0 auto; padding:8px 16px 64px; }
+  h1 { margin:0 0 4px; }
   h2 { font-size:1.05rem; margin:32px 0 4px; }
   .sub, .note { color:var(--muted); margin:0 0 12px; font-size:.92rem; }
   .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
@@ -47,8 +48,8 @@
 </style>
 </head>
 <body>
+<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/stats.html" aria-current="page">Library</a><a href="/faq.html">FAQ</a></nav>
 <main>
-  <p><a href="/">&larr; Back to Remy</a></p>
   <h1>Remy's library</h1>
   <p class="sub">Is there enough audio yet? Three ways to tell. This page refreshes every minute.</p>
 

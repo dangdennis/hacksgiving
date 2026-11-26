@@ -3,31 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Remy is a robot with a broken voice box. It answers you by splicing together real old recordings: fireside chats, Apollo 11 and audiobooks.">
+<meta property="og:title" content="Remy">
+<meta property="og:description" content="A robot that can only talk by splicing together real old recordings. Tap the orb and say hello.">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#010203">
-<title>Remy</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/remy.css">
 <style>
-  /* one dark stage: the page and the 3D scene share a background, so Remy stands in the page itself */
-  :root { --stage:#0e0f13; --bg:#010203;   /* --bg is what --stage looks like once the 3D scene has tone-mapped it */
-          --fg:#f1ece2; --muted:#9a968c; --card:#191b21; --accent:#ff8a3d; --accent2:#6fd3d0; --line:#2b2e37; --chip:#22252d;
-          --display:"Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif; color-scheme:dark; }
-  * { box-sizing:border-box; }
+  /* the look (colours, type, the top bar, the stage's fade-in) is shared: remy.css */
   html, body { height:100%; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
-  a { color:var(--accent2); }
-  [hidden] { display:none !important; }
   .app { min-height:100dvh; display:flex; flex-direction:column; }
   .wrap { width:100%; max-width:820px; margin:0 auto; padding:0 18px; }
 
-  nav.top { position:absolute; top:0; left:0; right:0; z-index:3; display:flex; align-items:center; gap:6px 18px; flex-wrap:wrap; font-size:.9rem; padding:14px 20px; }
-  nav.top .name { font:600 1.35rem/1 var(--display); letter-spacing:.02em; margin-right:auto; }
-  nav.top a { color:var(--fg); opacity:.72; text-decoration:none; } nav.top a:hover { opacity:1; }
+  .topnav { position:absolute; top:0; left:0; right:0; z-index:3; max-width:none; }
 
   /* the stage: Remy, full width, fading into the page */
   .stage-box { position:relative; flex:none; height:clamp(300px, 58dvh, calc(100dvh - 300px)); overflow:hidden; }
   .stage { position:absolute; inset:0; }
+  .stage.plain::before { display:none; }
   .stage canvas { cursor:grab; }
   .stage-box::after { content:''; position:absolute; left:0; right:0; bottom:0; height:90px; pointer-events:none; background:linear-gradient(to bottom, transparent, var(--bg)); }
   .stage-hint { position:absolute; right:18px; bottom:20px; color:#7d828e; font-size:.75rem; pointer-events:none; z-index:1; transition:opacity .6s; }
@@ -100,7 +97,7 @@
   #learning { margin-top:18px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.9rem; color:var(--muted); }
   #learning b { color:var(--fg); font-weight:600; } #learning .row { margin:2px 0; }
   .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:fadepulse .8s infinite alternate; }
-  @media (max-width:520px) { .orb { width:88px; height:88px; } .dock { gap:22px; } .stage-box { height:clamp(280px, 46dvh, calc(100dvh - 330px)); } .say { min-height:7em; } nav.top { padding:12px 14px; font-size:.84rem; gap:6px 12px; } }
+  @media (max-width:520px) { .orb { width:88px; height:88px; } .dock { gap:22px; } .stage-box { height:clamp(280px, 46dvh, calc(100dvh - 330px)); } .say { min-height:7em; } }
   @media (prefers-reduced-motion: reduce) { .orb { transition:none; transform:none; } .spoken, .acts, form.row, #history { animation:none; } }
 </style>
 <script type="importmap">
@@ -114,10 +111,10 @@
 </head>
 <body>
 <main class="app">
-  <nav class="top"><span class="name">Remy</span><a href="/radio.html">Radio</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
+  <nav class="topnav" aria-label="Remy"><a class="name" href="/" aria-current="page">Remy</a><a href="/radio.html">Radio</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
 
   <div class="stage-box">
-    <div class="stage" id="stage"><div class="face" id="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div></div>
+    <div class="stage" id="stage"><div class="face" id="face" hidden><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div></div>
     <div class="bodies" id="bodies" role="group" aria-label="Remy's body" hidden></div>
   </div>
 
@@ -152,7 +149,7 @@
       <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
       <button class="go" id="sb">Sign in</button>
     </form>
-    <p class="gate" id="gate" hidden>Talking to Remy needs an invite code. The <a href="/radio.html">radio</a> is open to everyone.</p>
+    <p class="gate" id="gate" hidden>Remy talks by invitation: each reply costs real Claude credit. The <a href="/radio.html">radio</a> is open to everyone.</p>
     <p id="who" class="memo" hidden></p>
 
     <section id="history" hidden>
@@ -180,9 +177,10 @@
     robotLoading = (async () => {
       try {
         const { createRobot, webglAvailable, STYLES, getStyle, setStyle } = await import('/robot.js');
-        if (!webglAvailable()) return;
-        const spec = await (await fetch('/api/robot')).json();
         const stage = $('stage');
+        if (!webglAvailable()) { stage.classList.add('plain'); $('face').hidden = false; return; }   // a simple face instead
+        const spec = await (await fetch('/api/robot')).json();
+        if (robot) { stage.classList.add('leaving'); await new Promise(r => setTimeout(r, 260)); }           // fade the old body out
         robot?.dispose(); robot = await createRobot(stage, spec);
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
@@ -194,7 +192,7 @@
           b.addEventListener('click', () => { if (st.key === getStyle()) return; setStyle(st.key); robotLoading = null; loadRobot(); });
           bodies.append(b);
         }
-      } catch (e) { console.error('robot', e); }
+      } catch (e) { console.error('robot', e); $('stage').classList.add('plain'); }
       robotLoading = null;
     })();
     return robotLoading;

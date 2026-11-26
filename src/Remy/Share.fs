@@ -44,9 +44,11 @@ let private h (s: string) = WebUtility.HtmlEncode s
 /// The share page, rendered on the server so link previews (Open Graph) show Remy's caption.
 let page (s: Shared) =
     let title = match s.Question with Some q -> $"Remy answers: {q}" | None -> "Remy says something"
-    let chips = s.Clips |> List.map (fun c -> $"""<span class="clip" title="{h c.source}">{h c.text}</span>""") |> String.concat ""
+    // the words Remy really said: one span per clip, lit as it plays
+    let words =
+        s.Clips |> List.map (fun c -> $"""<span title="{h c.source}">{h (c.text.TrimEnd(',', ';', ':'))}</span>""") |> String.concat " "
     let sources = s.Clips |> List.map _.source |> List.distinct |> List.map h |> String.concat " · "
-    let question = match s.Question with Some q -> $"""<div class="q">{h q}</div>""" | None -> ""
+    let question = match s.Question with Some q -> $"""<p class="asked">Someone asked: “{h q}”</p>""" | None -> ""
     $$"""<!doctype html>
 <html lang="en">
 <head>
@@ -57,23 +59,31 @@ let page (s: Shared) =
 <meta property="og:title" content="{{h title}}">
 <meta property="og:description" content="{{h s.Caption}}">
 <meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#010203">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/remy.css">
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --on-accent2:#fff; --stage:#0e0f13; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --on-accent2:#0f2a2a; --stage:#0e0f13; } }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
-  main { max-width:640px; margin:0 auto; padding:32px 16px 48px; display:flex; flex-direction:column; gap:14px; }
-  h1 { margin:0; font-size:1.4rem; } .sub { margin:0; color:var(--muted); }
-  .q { align-self:flex-end; background:var(--accent); color:#fff; padding:10px 14px; border-radius:14px 14px 4px 14px; max-width:85%; overflow-wrap:anywhere; }
-  .a { background:var(--card); border:1px solid var(--line); border-radius:14px 14px 14px 4px; padding:14px; }
-  .clips { display:flex; flex-wrap:wrap; gap:6px; } .clip { background:var(--chip); border-radius:8px; padding:3px 8px; cursor:help; }
-  .meant { color:var(--muted); font-size:.92rem; margin-top:10px; } .meant b { color:var(--fg); font-weight:600; }
-  audio { width:100%; margin-top:10px; }
-  .src { color:var(--muted); font-size:.85rem; }
-  a.cta { align-self:flex-start; background:var(--accent2); color:var(--on-accent2); text-decoration:none; padding:10px 16px; border-radius:10px; }
-  .stage { height:300px; border-radius:18px; overflow:hidden; background:var(--stage); }
-  .stage:empty { display:none; }
-  @media (max-width:520px) { .stage { height:240px; } }
+  .topnav { position:absolute; top:0; left:0; right:0; z-index:3; max-width:none; }
+  .stage-box { position:relative; height:clamp(280px, 52dvh, calc(100dvh - 320px)); overflow:hidden; }
+  .stage { position:absolute; inset:0; }
+  .stage-box::after { content:''; position:absolute; left:0; right:0; bottom:0; height:90px; pointer-events:none; background:linear-gradient(to bottom, transparent, var(--bg)); }
+  main { max-width:760px; margin:0 auto; padding:0 18px 48px; text-align:center; }
+  .asked { color:var(--muted); font-size:.92rem; margin:0; overflow-wrap:anywhere; }
+  .spoken { font:400 clamp(1.45rem, 3.4vw, 2.1rem)/1.28 var(--display); margin:6px auto 0; max-width:26em; overflow-wrap:anywhere; }
+  .spoken span { transition:opacity .25s, color .25s, text-shadow .25s; cursor:help; }
+  .spoken.playing span { opacity:.3; }
+  .spoken.playing span.done { opacity:.9; }
+  .spoken.playing span.on { opacity:1; color:var(--accent); text-shadow:0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
+  .meant { color:var(--muted); font-size:.95rem; margin:8px auto 0; max-width:34em; } .meant b { color:var(--fg); font-weight:500; }
+  .play { margin:18px auto 0; width:76px; height:76px; border-radius:50%; border:0; cursor:pointer; display:grid; place-items:center; color:var(--on-accent);
+          background:radial-gradient(circle at 40% 35%, #ffd9a0, var(--accent) 55%, #7a3410); box-shadow:0 0 34px rgba(255,138,61,.4); transition:transform .15s; }
+  .play:hover { transform:scale(1.05); } .play svg { width:30px; height:30px; fill:currentColor; }
+  .src { color:var(--muted); font-size:.82rem; margin:22px auto 0; max-width:40em; }
+  a.cta { display:inline-block; margin-top:18px; color:var(--fg); text-decoration:none; padding:9px 18px; border-radius:999px; border:1px solid var(--line); transition:border-color .2s; }
+  a.cta:hover { border-color:var(--muted); }
 </style>
 <script type="importmap">
 { "imports": {
@@ -85,27 +95,47 @@ let page (s: Shared) =
 </script>
 </head>
 <body>
+<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/faq.html">FAQ</a></nav>
+<div class="stage-box"><div class="stage" id="stage"></div></div>
 <main>
-  <div class="stage" id="stage"></div>
-  <div><h1>📻 Remy</h1><p class="sub">A little robot with a broken voice box. It talks in snippets of old public-domain recordings.</p></div>
   {{question}}
-  <div class="a">
-    <div class="clips">{{chips}}</div>
-    <div class="meant">In plain English: <b>{{h s.Caption}}</b></div>
-    <audio id="player" controls src="/api/share/{{s.Id}}/audio"></audio>
-  </div>
-  <p class="src">Voices from: {{sources}}</p>
-  <a class="cta" href="/">Ask Remy yourself →</a>
+  <div class="spoken" id="spoken">{{words}}</div>
+  <p class="meant">In plain English: <b>{{h s.Caption}}</b></p>
+  <button class="play" id="play" aria-label="Play Remy's reply"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5.5v13l11-6.5z"/></svg></button>
+  <audio id="player" preload="auto" src="/api/share/{{s.Id}}/audio"></audio>
+  <p class="src">A robot with a broken voice box, speaking in public-domain recordings. Voices from: {{sources}}</p>
+  <a class="cta" href="/">Talk to Remy yourself →</a>
 </main>
 <script type="module">
-  // The sharer's robot, playing along with the shared reply (see /robot.js).
-  import { createRobot, webglAvailable } from '/robot.js';
-  if (webglAvailable()) {
-    const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
-    const robot = await createRobot(document.getElementById('stage'), d.robot);
-    const a = document.getElementById('player');
-    a.addEventListener('play', () => robot.play(a, d.timeline, d.mood));
-  }
+  // The sharer's robot plays along with the shared reply (see /robot.js), and each
+  // phrase lights up as it is spoken (the timeline's speech segments are the clips, in order).
+  const a = document.getElementById('player'), line = document.getElementById('spoken'), icon = document.getElementById('playIcon');
+  let robot = null, timeline = null, mood = null;
+  document.getElementById('play').addEventListener('click', () => {
+    if (!a.paused) { a.pause(); return; }
+    robot?.play(a, timeline, mood);
+    a.play().catch(() => {});
+  });
+  a.addEventListener('play', () => { icon.setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z'); });
+  for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => {
+    icon.setAttribute('d', 'M8 5.5v13l11-6.5z'); line.classList.remove('playing');
+    [...line.children].forEach(c => c.classList.remove('on', 'done'));
+  });
+  a.addEventListener('timeupdate', () => {
+    if (!timeline || a.paused) return;
+    const speech = timeline.filter(s => s.kind === 'speech');
+    const i = speech.findIndex(s => a.currentTime >= s.start && a.currentTime < s.end);
+    line.classList.add('playing');
+    [...line.children].forEach((c, k) => { c.classList.toggle('on', k === i); if (i >= 0) c.classList.toggle('done', k < i); });
+  });
+  try {
+    const { createRobot, webglAvailable } = await import('/robot.js');
+    if (webglAvailable()) {
+      const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
+      timeline = d.timeline; mood = d.mood;
+      robot = await createRobot(document.getElementById('stage'), d.robot);
+    }
+  } catch (e) { console.error('robot', e); }
 </script>
 </body>
 </html>"""
