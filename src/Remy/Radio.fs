@@ -212,7 +212,7 @@ type Station(client: AnthropicClient, currentLib: unit -> Library, rawDir: strin
             try
                 let prompt = $"Line to say on air: \"{text}\""
                 let say (step: string) = progress $"{h.Name}: {step}"
-                let! reply = Agent.respondWith (Agent.onAirPrompt h.Name h.Persona) 8 say client (voiceOf lib h) wish embedQuery onUsage (List<BetaMessageParam>()) prompt
+                let! reply = Agent.respondWith (Agent.onAirPrompt h.Name h.Persona) 8 Agent.noExtras say client (voiceOf lib h) wish embedQuery onUsage (List<BetaMessageParam>()) prompt
                 if reply.Clips.IsEmpty then return None else
                 let! m = Mood.decideFor $"{h.Name}, a robot radio host ({h.Blurb}), says on air: \"{reply.Intended}\""
                 if m.by = "typesafe" then say $"sounds {m.mood} (TypeSafe AI)"

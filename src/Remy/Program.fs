@@ -219,7 +219,11 @@ let main args =
                     let clock = Diagnostics.Stopwatch.StartNew()
                     let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws)
                     let progress = Progress.start acct.Id body.progress_id
-                    let! reply = Agent.respond progress client lib wish embedQuery (Usage.record (Some acct.Id) "reply" Agent.model) history body.message
+                    // besides its tapes, Remy can look things up (World.fs): the web, weather, time, notes about you
+                    let onUsage = Usage.record (Some acct.Id) "reply" Agent.model
+                    let extras : Agent.Extras =
+                        { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id }
+                    let! reply = Agent.respond (Agent.systemPrompt + World.guidance) extras progress client lib wish embedQuery onUsage history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
@@ -239,6 +243,7 @@ let main args =
                     return Results.Ok
                         {| session_id = sid
                            intended = reply.Intended
+                           facts = reply.Facts
                            note = Option.toObj reply.Note
                            reply_id = replyId
                            timeline = timeline
@@ -442,6 +447,7 @@ let main args =
         | Some _ when not (Memory.validSession sid) -> Results.BadRequest()
         | Some acct ->
             Memory.forget acct.Id sid
+            World.forgetNotes acct.Id          // and the notes Remy kept about you
             sessions.TryRemove $"{acct.Id}:{sid}" |> ignore
             Results.NoContent())) |> ignore
 

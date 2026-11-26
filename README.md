@@ -25,6 +25,25 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 | `src/Remy/wwwroot/index.html` | Web UI |
 | `src/Remy/wwwroot/remy.css` | The look every page shares: colours, type, the top bar, and the stage's fade-in |
 
+### What Remy can find out
+
+Besides the clip library, Remy's Claude has a set of world tools (`World.fs`), so it can answer questions about the present and about you. It calls them first, several at once when useful, then words the answer:
+
+| Tool | What it does | How |
+|---|---|---|
+| `look_up` | Anything current or checkable on the web | A small separate Claude call with Anthropic's web search and web fetch tools (at most two searches and one page), returning a 90-word summary with sources |
+| `get_weather` | Now and the next three days, for a named place | Open-Meteo (no key) |
+| `get_time` | The date and time, in UTC or a named place | Open-Meteo's time zone for the place |
+| `wikipedia` | The opening summary of the best-matching article | Wikipedia's search and summary APIs |
+| `get_headlines` | Today's headlines | The feeds Remy FM's news uses |
+| `calculate` | Exact arithmetic | Digits and operators only |
+| `remember` | A short note about the listener, per account (up to 30) | The `notes` table; "Forget me" deletes them |
+| `about_library` | Which recordings Remy speaks with | The loaded library |
+
+Every question also carries a short context for Claude (the date and time, and the notes kept about this listener), so "the weather" works once Remy knows where you live. Tools Claude asks for in one turn run at the same time. Old recordings can't say "41°F in Manhattan", so Claude says the gist in plain old words and puts the exact figures in a `facts` line, shown under the spoken words. A web search costs a cent plus the tokens it reads, and counts against the same budgets (`Usage.fs`). The radio hosts don't get these tools.
+
+More is possible through Sprites connectors (Slack, Notion, Linear, GitHub and others), each of which needs connecting in your Sprites account first.
+
 ### Talking to Remy
 
 The main page (`wwwroot/index.html`) is voice-first, on one dark stage: Remy, the line it spoke, and one glowing orb.

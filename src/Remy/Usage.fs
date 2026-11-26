@@ -32,8 +32,11 @@ let private prices (model: string) =
 let cost (model: string) (u: BetaUsage) =
     let pin, pout, pread, pwrite = prices model
     let n (x: Nullable<int64>) = if x.HasValue then float x.Value else 0.0
+    // web searches (World.fs look_up) are billed per search, on top of the tokens they read
+    let searches = match u.ServerToolUse with | null -> 0.0 | s -> float s.WebSearchRequests
     (float u.InputTokens * pin + float u.OutputTokens * pout
      + n u.CacheReadInputTokens * pread + n u.CacheCreationInputTokens * pwrite) / 1e6
+    + searches * 0.01
 
 /// Record one Claude call. accountId = None for the learner.
 let record (accountId: int64 option) (kind: string) (model: string) (msg: BetaMessage) =

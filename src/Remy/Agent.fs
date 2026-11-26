@@ -26,7 +26,7 @@ let private craftText = """2. Be quick: the listener is waiting, and every turn 
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
    works. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
-5. Finish with the JSON reply. "clips" is the clip ids in playback order. "intended" is a caption for the spliced
+5. Finish with the JSON reply ("facts" is an empty string unless you were told otherwise). "clips" is the clip ids in playback order. "intended" is a caption for the spliced
    audio: what those clips together mean, in plain English, in {speaker}'s voice. It must match the audio: say only what
    the clips convey, with nothing added, even if you wanted to say more. Keep it about as long as the audio. Do not
    mention the clip library, recordings or missing words in it.
@@ -89,8 +89,9 @@ let outputFormat =
                     [ "type", schema "object"
                       "properties",
                       schema {| intended = {| ``type`` = "string" |}
-                                clips = {| ``type`` = "array"; items = {| ``type`` = "string" |} |} |}
-                      "required", schema [| "intended"; "clips" |]
+                                clips = {| ``type`` = "array"; items = {| ``type`` = "string" |} |}
+                                facts = {| ``type`` = "string" |} |}
+                      "required", schema [| "intended"; "clips"; "facts" |]
                       "additionalProperties", schema false ]))
 
 let private clipJson (lib: Library) (c: Clip) =
@@ -179,7 +180,8 @@ let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] opt
 
 type ReplyEffort = { Steps: int; CoverCalls: int; MissingFirst: int option; MissingTotal: int }
 
-type Reply = { Intended: string; Clips: Clip list; Note: string option; Effort: ReplyEffort }
+/// Facts: exact figures and names Claude looked up, which the spliced audio can only say roughly ("" if none).
+type Reply = { Intended: string; Clips: Clip list; Facts: string; Note: string option; Effort: ReplyEffort }
 
 let private noEffort = { Steps = 0; CoverCalls = 0; MissingFirst = None; MissingTotal = 0 }
 
@@ -216,12 +218,23 @@ let private parseReply (lib: Library) (json: string) =
     let dropped = ids.Length - clips.Length
     { Intended = r.GetProperty("intended").GetString()
       Clips = clips
+      Facts = (match r.TryGetProperty "facts" with | true, f when f.ValueKind = JsonValueKind.String -> f.GetString().Trim() | _ -> "")
       Note = if dropped > 0 then Some $"{dropped} invalid clip id(s) dropped" else None
       Effort = noEffort }
 
 /// `history` holds earlier turns as plain text; it is extended with this turn.
+/// More tools than the library's own: their definitions, and a function that runs one by name
+/// (None for a name it doesn't know). `Context` is put before the question for Claude only
+/// (today's date, notes about the listener); it isn't kept in the conversation history.
+type Extras =
+    { Tools: BetaToolUnion list
+      Run: string -> IReadOnlyDictionary<string, JsonElement> -> Task<string * bool> option
+      Context: string }
+
+let noExtras = { Tools = []; Run = (fun _ _ -> None); Context = "" }
+
 /// `progress` receives what Remy is doing, step by step, for the page to show while it waits.
-let respondWith (system: string) (steps: int) (progress: string -> unit) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
+let respondWith (system: string) (steps: int) (extras: Extras) (progress: string -> unit) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
     // count rewording attempts and missing words, then pass them on to the wishlist
     let coverCalls = ref 0
     let missingFirst = ref None
@@ -233,7 +246,8 @@ let respondWith (system: string) (steps: int) (progress: string -> unit) (client
         wish ws
     task {
         let messages = List<BetaMessageParam>(history)
-        messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
+        messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam(extras.Context + question))))
+        let allTools = tools @ extras.Tools
         let mutable result = None
         let mutable step = 0
         progress "Deciding what to say…"
@@ -245,7 +259,7 @@ let respondWith (system: string) (steps: int) (progress: string -> unit) (client
                     MaxTokens = 16000L,
                     System = MessageCreateParamsSystem system,
                     Messages = List.ofSeq messages,
-                    Tools = tools,
+                    Tools = allTools,
                     Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
                     OutputConfig = BetaOutputConfig(Effort = Effort.Medium, Format = outputFormat),
                     Betas = [ "server-side-fallback-2026-07-01" ],
@@ -257,31 +271,41 @@ let respondWith (system: string) (steps: int) (progress: string -> unit) (client
             match resp.StopReason.Raw() with
             | "tool_use" ->
                 messages.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(toParams resp))))
+                // run every tool Claude asked for at once (a web lookup shouldn't hold up the others)
+                let calls =
+                    [ for b in resp.Content do
+                        match b.TryPickToolUse() with
+                        | true, tu ->
+                            match tu.Name with
+                            | "cover_text" ->
+                                match strings tu.Input "texts" "text" with
+                                | [ one ] -> progress $"Wants to say {Progress.quote one}: checking the tapes"
+                                | first :: rest -> progress $"Wants to say {Progress.quote first}, or {rest.Length} other wording(s): checking the tapes"
+                                | [] -> ()
+                            | "find_meaning" ->
+                                match strings tu.Input "meanings" "meaning" with
+                                | [] -> ()
+                                | ms -> progress $"""Searching for phrases that mean {ms |> List.map Progress.quote |> String.concat ", "}"""
+                            | "find_phrase" ->
+                                match tu.Input.TryGetValue "phrase" with
+                                | true, v when v.ValueKind = JsonValueKind.String -> progress $"Looking for every recording of {Progress.quote (v.GetString())}"
+                                | _ -> ()
+                            | _ -> ()
+                            let work =
+                                match extras.Run tu.Name tu.Input with
+                                | Some t -> t
+                                | None when tu.Name = "find_meaning" -> findMeaning lib embedQuery progress tu.Input
+                                | None -> Task.FromResult(runTool lib wish progress tu.Name tu.Input)
+                            yield tu.ID, work
+                        | _ -> () ]
+                let! _ = Task.WhenAll(calls |> List.map snd)
                 let results = List<BetaContentBlockParam>()
-                for b in resp.Content do
-                    match b.TryPickToolUse() with
-                    | true, tu ->
-                        let arg (k: string) = match tu.Input.TryGetValue k with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> ""
-                        match tu.Name with
-                        | "cover_text" ->
-                            match strings tu.Input "texts" "text" with
-                            | [ one ] -> progress $"Wants to say {Progress.quote one}: checking the tapes"
-                            | first :: rest -> progress $"Wants to say {Progress.quote first}, or {rest.Length} other wording(s): checking the tapes"
-                            | [] -> ()
-                        | "find_meaning" ->
-                            match strings tu.Input "meanings" "meaning" with
-                            | [] -> ()
-                            | ms -> progress $"""Searching for phrases that mean {ms |> List.map Progress.quote |> String.concat ", "}"""
-                        | "find_phrase" -> progress $"""Looking for every recording of {Progress.quote (arg "phrase")}"""
-                        | _ -> ()
-                        let! content, isErr =
-                            if tu.Name = "find_meaning" then findMeaning lib embedQuery progress tu.Input
-                            else Task.FromResult(runTool lib wish progress tu.Name tu.Input)
-                        results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = tu.ID, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
-                    | _ -> ()
+                for id, work in calls do
+                    let content, isErr = work.Result
+                    results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = id, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))
             | "refusal" ->
-                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Note = Some "refusal"; Effort = noEffort }
+                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Facts = ""; Note = Some "refusal"; Effort = noEffort }
             | "end_turn" ->
                 let reply = parseReply lib (finalText resp)
                 progress $"Picked {reply.Clips.Length} clips from {reply.Clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
@@ -292,13 +316,13 @@ let respondWith (system: string) (steps: int) (progress: string -> unit) (client
                 while history.Count > 20 do history.RemoveRange(0, 2)
                 result <- Some reply
             | other ->
-                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Note = Some $"stop_reason {other}"; Effort = noEffort }
-        let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Note = Some "step limit"; Effort = noEffort }
+                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Facts = ""; Note = Some $"stop_reason {other}"; Effort = noEffort }
+        let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Facts = ""; Note = Some "step limit"; Effort = noEffort }
         return { reply with Effort = { Steps = step; CoverCalls = coverCalls.Value; MissingFirst = missingFirst.Value; MissingTotal = missing.Count } }
     }
 
-let respond progress client lib wish embedQuery onUsage history question =
-    respondWith systemPrompt maxSteps progress client lib wish embedQuery onUsage history question
+let respond (system: string) (extras: Extras) progress client lib wish embedQuery onUsage history question =
+    respondWith system maxSteps extras progress client lib wish embedQuery onUsage history question
 
 /// A JSON Schema object for structured outputs, from an anonymous record.
 let jsonSchema (o: obj) =
