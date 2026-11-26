@@ -10,6 +10,11 @@
 #   ~/remy/app    published F# binary
 set -euo pipefail
 R=$HOME/remy
+# Hold the Sprite awake for the whole build: it pauses when idle, which froze long builds mid-way.
+awake() { curl -s -m 10 --unix-socket /.sprite/api.sock -o /dev/null "$@" || true; }
+awake -X DELETE http://sprite/v1/tasks/remy-deploy
+awake -X POST http://sprite/v1/tasks -H "Content-Type: application/json" -d '{"name":"remy-deploy","expire":"2400s"}'
+trap 'awake -X DELETE http://sprite/v1/tasks/remy-deploy' EXIT
 SRC=$R/src
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 # The Sprite image has no libicu, and Remy needs no culture-specific behaviour.

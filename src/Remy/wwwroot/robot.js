@@ -629,7 +629,7 @@ export async function createRobot(container, spec, opts = {}) {
   // After a few seconds with no audio and no dragging, freeze the pose and let a
   // GPU path tracer render the scene properly: glass refracts, the eyes light the
   // visor, shadows soften. Any interaction returns to real time.
-  const canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
+  let canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
   let tracer = null, tracing = false, lastActive = performance.now(), saved = null;
   const badge = document.createElement('div');
   Object.assign(badge.style, { position: 'absolute', left: '14px', bottom: '10px', font: '12px ui-sans-serif, system-ui', color: '#8d93a0', pointerEvents: 'none', display: 'none', zIndex: 1 });
@@ -655,7 +655,7 @@ export async function createRobot(container, spec, opts = {}) {
       floor.material = new THREE.MeshStandardMaterial({ color: scene.background, roughness: 1 });
       tracer.setScene(scene, camera);
       badge.style.display = 'block';
-    } catch (e) { console.warn('path tracing unavailable', e); tracing = false; tracer = null; }
+    } catch (e) { console.warn('path tracing unavailable', e); tracing = false; tracer = null; canTrace = false; }   // don't keep retrying
   }
   function stopTracing() {
     tracing = false; badge.style.display = 'none';
@@ -807,6 +807,8 @@ export async function createRobot(container, spec, opts = {}) {
     setListening(on, getLevel) { activity(); if (on && !listening) shiftAt = clock.elapsedTime; listening = !!on; micLevel = on ? getLevel : null; if (on) thinking = false; },
     /** Working on a reply: eyes or needle sweep, wheels turn. */
     setThinking(on) { activity(); thinking = !!on; if (on) listening = false; },
+    /** A picture of the robot as it stands (a PNG data URL), for share cards. */
+    snapshot() { composer.render(); return renderer.domElement.toDataURL('image/png'); },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
     /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */

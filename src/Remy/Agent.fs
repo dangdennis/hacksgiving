@@ -14,11 +14,14 @@ let model = Environment.GetEnvironmentVariable "REMY_MODEL" |> Option.ofObj |> O
 let maxSteps = 12
 
 /// Steps 2-5: how to build a line from the clip library (shared by Remy and the radio hosts).
-let private craftText = """2. Call cover_text with that sentence to see which phrases exist in the library and which words are missing.
-3. Rework the sentence around missing words: synonyms, simpler words, or a different phrasing that conveys the gist.
-   Use find_meaning to find whole recorded phrases that mean what you want ("I am scared" -> "I am afraid"):
-   natural recorded phrases sound far better than words chopped apart. Call cover_text again as needed, and use
-   find_phrase to pick between recordings of the same words (different voices).
+let private craftText = """2. Be quick: the listener is waiting, and every turn costs seconds. In your FIRST turn, call both tools at once:
+   cover_text with two to four different wordings of what you want to say (plain, common, old-fashioned words;
+   vary the vocabulary between them), and find_meaning with the two to four key ideas. cover_text shows which
+   phrases exist in the library and which words are missing; find_meaning finds whole recorded phrases that mean
+   what you want ("I am scared" -> "I am afraid"). Natural recorded phrases sound far better than chopped words.
+3. Pick the wording that came out best, or combine good phrases from several results. If it still has missing
+   words or too many single words, make ONE more round with a few reworked wordings; then answer. Aim to finish
+   in two or three turns. find_phrase picks between recordings of the same words (different voices); use it rarely.
 4. Use phrases of two or more words. Single-word clips are hard to hear when cut out of speech, so reword until
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
@@ -63,14 +66,14 @@ let inputSchema (props: obj) (required: string[]) =
 let tools : BetaToolUnion list =
     [ BetaTool(
         Name = "find_meaning",
-        Description = "Find recorded phrases that MEAN roughly what you want to say, even in different words (meaning search over every natural phrase in the library). Use it when cover_text leaves words missing or chops a sentence into single words: e.g. 'I am scared' finds 'I am afraid'. Returns up to 8 phrases with clip ids, similarity (0-1) and surrounding context; check the context so a fragment still makes sense.",
+        Description = "Find recorded phrases that MEAN roughly what you want to say, even in different words (meaning search over every natural phrase in the library): e.g. 'I am scared' finds 'I am afraid'. Takes up to 4 ideas at once. For each, returns up to 5 phrases with clip ids, similarity (0-1) and surrounding context; check the context so a fragment still makes sense.",
         Strict = true,
-        InputSchema = inputSchema {| meaning = {| ``type`` = "string"; description = "What you want to express, in plain words." |} |} [| "meaning" |])
+        InputSchema = inputSchema {| meanings = {| ``type`` = "array"; items = {| ``type`` = "string" |}; description = "One to four things you want to express, each in plain words." |} |} [| "meanings" |])
       BetaTool(
         Name = "cover_text",
-        Description = "Split a sentence into phrases that exist in the clip library, using as few single-word clips as possible. Returns each phrase with a clip id (single-word clips are flagged), and lists words that exist nowhere in the library.",
+        Description = "Split sentences into phrases that exist in the clip library, using as few single-word clips as possible. Takes up to 4 alternative wordings at once. For each, returns its phrases with clip ids (single-word clips are flagged), the words that exist nowhere in the library, and counts of missing words and single-word clips, so you can compare them.",
         Strict = true,
-        InputSchema = inputSchema {| text = {| ``type`` = "string"; description = "What you want to say." |} |} [| "text" |])
+        InputSchema = inputSchema {| texts = {| ``type`` = "array"; items = {| ``type`` = "string" |}; description = "One to four alternative wordings of what you want to say." |} |} [| "texts" |])
       BetaTool(
         Name = "find_phrase",
         Description = "Find every recording of an exact phrase (case and punctuation ignored), with surrounding context and source, best quality first.",
@@ -97,25 +100,45 @@ let private clipJson (lib: Library) (c: Clip) =
 /// "A Christmas Carol" rather than its full chapter title, for progress lines.
 let private shortTitle (title: string) = (title.Split([| ','; ':'; '(' |], 2)[0]).Trim()
 
+/// A tool's list of strings (at most 4), also accepting the single-string form.
+let private strings (input: IReadOnlyDictionary<string, JsonElement>) (many: string) (one: string) =
+    match input.TryGetValue many with
+    | true, v when v.ValueKind = JsonValueKind.Array ->
+        [ for e in v.EnumerateArray() do if e.ValueKind = JsonValueKind.String && not (String.IsNullOrWhiteSpace(e.GetString())) then yield e.GetString() ] |> List.truncate 4
+    | _ ->
+        match input.TryGetValue one with
+        | true, v when v.ValueKind = JsonValueKind.String -> [ v.GetString() ]
+        | _ -> []
+
 /// `note` receives a one-line summary of what the tool found, for the progress display.
 let runTool (lib: Library) (wish: string list -> unit) (note: string -> unit) (name: string) (input: IReadOnlyDictionary<string, JsonElement>) : string * bool =
     try
         match name with
         | "cover_text" ->
-            let cover = lib.Cover(input["text"].GetString())
-            let missing = cover |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
-            missing |> wish
-            let clipCount = cover |> List.filter (function Choice1Of2 _ -> true | _ -> false) |> List.length
-            note (match missing with
-                  | [] -> $"Every word is on tape, in {clipCount} clips"
+            let texts = strings input "texts" "text"
+            let results =
+                texts |> List.map (fun text ->
+                    let cover = lib.Cover text
+                    let missing = cover |> List.choose (function Choice2Of2 w -> Some w | _ -> None)
+                    let clips = cover |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
+                    let parts =
+                        cover
+                        |> List.map (function
+                            | Choice1Of2 c when c.IsSingleWord -> box {| phrase = c.Text; clip = c.Id; single_word = true |}
+                            | Choice1Of2 c -> box {| phrase = c.Text; clip = c.Id |}
+                            | Choice2Of2 w -> box {| missing = w |})
+                    text, missing, clips, parts)
+            // one wish per call: every word any wording lacked
+            results |> List.collect (fun (_, m, _, _) -> m) |> List.distinct |> wish
+            let _, bestMissing, bestClips, _ = results |> List.minBy (fun (_, m, c, _) -> m.Length * 100 + (c |> List.filter _.IsSingleWord |> List.length) * 10 + c.Length)
+            note (match bestMissing with
+                  | [] -> $"Every word is on tape, in {bestClips.Length} clips"
                   | ws -> $"""Not on any tape: {ws |> List.truncate 4 |> String.concat ", "}""")
-            let parts =
-                cover
-                |> List.map (function
-                    | Choice1Of2 c when c.IsSingleWord -> box {| phrase = c.Text; clip = c.Id; single_word = true |}
-                    | Choice1Of2 c -> box {| phrase = c.Text; clip = c.Id |}
-                    | Choice2Of2 w -> box {| missing = w |})
-            JsonSerializer.Serialize parts, false
+            let out =
+                results |> List.map (fun (text, missing, clips, parts) ->
+                    {| text = text; missing_words = missing.Length; single_word_clips = clips |> List.filter _.IsSingleWord |> List.length
+                       clips = clips.Length; parts = parts |})
+            JsonSerializer.Serialize out, false
         | "find_phrase" ->
             let toks = tokenize (input["phrase"].GetString())
             match lib.Find(toks, 8) with
@@ -132,21 +155,26 @@ let runTool (lib: Library) (wish: string list -> unit) (note: string -> unit) (n
 /// find_meaning: embed the query (speech service, /embed) and search phrase vectors.
 let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] option>) (note: string -> unit) (input: IReadOnlyDictionary<string, JsonElement>) : Task<string * bool> =
     task {
-        let meaning = match input.TryGetValue "meaning" with | true, v -> v.GetString() | _ -> ""
-        if String.IsNullOrWhiteSpace meaning then return "Say what you want to express.", true
+        let meanings = strings input "meanings" "meaning"
+        if meanings.IsEmpty then return "Say what you want to express.", true
         elif lib.PhraseCount = 0 then return "Meaning search isn't available right now; use cover_text and find_phrase.", false
         else
-        match! embedQuery meaning with
-        | None -> return "Meaning search isn't available right now; use cover_text and find_phrase.", false
-        | Some q ->
-            let hits =
-                lib.Meaning(q, 8)
-                |> List.map (fun (c, score) ->
-                    {| clip = c.Id; text = c.Text; similarity = Math.Round(float score, 2); context = lib.Context c; source = c.Source.Title |})
-            match hits with
-            | h :: _ -> note $"Closest: {Progress.quote h.text} ({shortTitle h.source})"
-            | [] -> ()
-            return JsonSerializer.Serialize hits, false
+        let results = ResizeArray()
+        let mutable failed = false
+        for meaning in meanings do
+            match! embedQuery meaning with
+            | None -> failed <- true
+            | Some q ->
+                let hits =
+                    lib.Meaning(q, 5)
+                    |> List.map (fun (c, score) ->
+                        {| clip = c.Id; text = c.Text; similarity = Math.Round(float score, 2); context = lib.Context c; source = c.Source.Title |})
+                match hits with
+                | h :: _ -> note $"Closest to {Progress.quote meaning}: {Progress.quote h.text} ({shortTitle h.source})"
+                | [] -> ()
+                results.Add {| meaning = meaning; phrases = hits |}
+        if results.Count = 0 && failed then return "Meaning search isn't available right now; use cover_text and find_phrase.", false
+        else return JsonSerializer.Serialize results, false
     }
 
 type ReplyEffort = { Steps: int; CoverCalls: int; MissingFirst: int option; MissingTotal: int }
@@ -235,8 +263,15 @@ let respondWith (system: string) (steps: int) (progress: string -> unit) (client
                     | true, tu ->
                         let arg (k: string) = match tu.Input.TryGetValue k with | true, v when v.ValueKind = JsonValueKind.String -> v.GetString() | _ -> ""
                         match tu.Name with
-                        | "cover_text" -> progress $"""Wants to say {Progress.quote (arg "text")}: checking the tapes"""
-                        | "find_meaning" -> progress $"""Searching for anything that means {Progress.quote (arg "meaning")}"""
+                        | "cover_text" ->
+                            match strings tu.Input "texts" "text" with
+                            | [ one ] -> progress $"Wants to say {Progress.quote one}: checking the tapes"
+                            | first :: rest -> progress $"Wants to say {Progress.quote first}, or {rest.Length} other wording(s): checking the tapes"
+                            | [] -> ()
+                        | "find_meaning" ->
+                            match strings tu.Input "meanings" "meaning" with
+                            | [] -> ()
+                            | ms -> progress $"""Searching for phrases that mean {ms |> List.map Progress.quote |> String.concat ", "}"""
                         | "find_phrase" -> progress $"""Looking for every recording of {Progress.quote (arg "phrase")}"""
                         | _ -> ()
                         let! content, isErr =

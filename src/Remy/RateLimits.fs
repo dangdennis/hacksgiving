@@ -48,7 +48,7 @@ let private rejected (ctx: OnRejectedContext) (_: Threading.CancellationToken) :
     ctx.HttpContext.Response.Headers.RetryAfter <- string (int wait.TotalSeconds)
     ValueTask(
         ctx.HttpContext.Response.WriteAsJsonAsync
-            {| error = $"Remy's batteries are low. Try again {when'}."
+            {| error = $"Remy needs a rest. Try again {when'}."
                retry_after_seconds = int wait.TotalSeconds |})
 
 let add (services: IServiceCollection) =

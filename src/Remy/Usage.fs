@@ -62,8 +62,8 @@ let budgetFor (acct: Auth.Account) = defaultArg acct.DailyBudget userDailyUsd
 
 /// Why this account can't ask right now, if it can't.
 let blockReason (acct: Auth.Account) =
-    if spentToday () >= dailyUsd then Some "Remy's batteries are flat for today (the daily budget is used up). Try again tomorrow!"
-    elif spentTodayBy acct.Id >= budgetFor acct then Some "You've used today's share of Remy's batteries. Come back tomorrow!"
+    if spentToday () >= dailyUsd then Some "Remy has done all its talking for today (the daily budget is used up). Try again tomorrow!"
+    elif spentTodayBy acct.Id >= budgetFor acct then Some "You've used today's share of Remy's talking time. Come back tomorrow!"
     else None
 
 let learnerMayRun () = spentToday () < dailyUsd && learnerSpentToday () < learnerDailyUsd

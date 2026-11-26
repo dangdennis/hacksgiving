@@ -9,46 +9,77 @@ open System.Text.Json
 
 type ClipInfo = { text: string; source: string }
 
-type Shared = { Id: string; Question: string option; Caption: string; Clips: ClipInfo list; Audio: byte[]; Timeline: string; Mood: string }
+type Shared = { Id: string; Question: string option; Caption: string; Clips: ClipInfo list; Audio: byte[]; Timeline: string; Mood: string; HasImage: bool }
 
 let private alphabet = "abcdefghijkmnpqrstuvwxyz23456789" // no look-alikes (l/1, o/0)
 
 let private newId () =
     RandomNumberGenerator.GetBytes 8 |> Array.map (fun b -> alphabet[int b % alphabet.Length]) |> String
 
-let create (question: string option) (caption: string) (clips: ClipInfo list) (audio: byte[]) (timeline: obj) (mood: string) =
+/// The picture for link previews: a JPEG card drawn in the sharer's browser (their robot and the
+/// words it said), sent as a data URL. Kept only if it really is a JPEG of a sensible size.
+let cardOf (dataUrl: string) : byte[] option =
+    let prefix = "data:image/jpeg;base64,"
+    if isNull dataUrl || not (dataUrl.StartsWith prefix) || dataUrl.Length > 800_000 then None else
+    try
+        let bytes = Convert.FromBase64String(dataUrl.Substring prefix.Length)
+        if bytes.Length > 1000 && bytes.Length <= 500_000 && bytes[0] = 0xFFuy && bytes[1] = 0xD8uy && bytes[2] = 0xFFuy then Some bytes else None
+    with _ -> None
+
+let private ensureImageColumn =
+    lazy (try (use con = Db.openConn () in Db.exec con "ALTER TABLE shares ADD COLUMN image BLOB" []) with _ -> ())   // already there
+
+let create (question: string option) (caption: string) (clips: ClipInfo list) (audio: byte[]) (timeline: obj) (mood: string) (image: byte[] option) =
+    ensureImageColumn.Force()
     let id = newId ()
     use con = Db.openConn ()
-    Db.exec con "INSERT INTO shares(id, question, caption, clips, audio, timeline, mood) VALUES ($id, $q, $c, $cl, $a, $t, $m)"
+    Db.exec con "INSERT INTO shares(id, question, caption, clips, audio, timeline, mood, image) VALUES ($id, $q, $c, $cl, $a, $t, $m, $i)"
         [ "$id", box id; "$q", box (Option.toObj question); "$c", box caption
           "$cl", box (JsonSerializer.Serialize clips); "$a", box audio
           "$t", box (JsonSerializer.Serialize(timeline, JsonSerializerOptions(PropertyNamingPolicy = JsonNamingPolicy.CamelCase)))
-          "$m", box mood ]
+          "$m", box mood; "$i", (match image with Some b -> box b | None -> box DBNull.Value) ]
     id
 
-let get (id: string) : Shared option =
-    if String.IsNullOrEmpty id || id.Length > 16 || id |> Seq.exists (fun ch -> not (alphabet.Contains ch)) then None else
+let private validId (id: string) = not (String.IsNullOrEmpty id) && id.Length <= 16 && id |> Seq.forall alphabet.Contains
+
+let image (id: string) : byte[] option =
+    if not (validId id) then None else
+    ensureImageColumn.Force()
     use con = Db.openConn ()
-    Db.query con "SELECT question, caption, clips, audio, coalesce(timeline, '[]'), coalesce(mood, '') FROM shares WHERE id = $id" [ "$id", box id ] (fun r ->
+    Db.query con "SELECT image FROM shares WHERE id = $id AND image IS NOT NULL" [ "$id", box id ] (fun r -> r.GetFieldValue<byte[]> 0) |> List.tryHead
+
+let get (id: string) : Shared option =
+    if not (validId id) then None else
+    ensureImageColumn.Force()
+    use con = Db.openConn ()
+    Db.query con "SELECT question, caption, clips, audio, coalesce(timeline, '[]'), coalesce(mood, ''), image IS NOT NULL FROM shares WHERE id = $id" [ "$id", box id ] (fun r ->
         { Id = id
           Question = (if r.IsDBNull 0 then None else Some(r.GetString 0))
           Caption = r.GetString 1
           Clips = JsonSerializer.Deserialize<ClipInfo list>(r.GetString 2)
           Audio = r.GetFieldValue<byte[]> 3
           Timeline = r.GetString 4
-          Mood = r.GetString 5 })
+          Mood = r.GetString 5
+          HasImage = r.GetBoolean 6 })
     |> List.tryHead
 
 let private h (s: string) = WebUtility.HtmlEncode s
 
-/// The share page, rendered on the server so link previews (Open Graph) show Remy's caption.
-let page (s: Shared) =
+/// The share page, rendered on the server so link previews (Open Graph) show Remy's caption and,
+/// when the sharer's browser made one, a picture of their robot. `origin` is the site's address.
+let page (origin: string) (s: Shared) =
     let title = match s.Question with Some q -> $"Remy answers: {q}" | None -> "Remy says something"
     // the words Remy really said: one span per clip, lit as it plays
     let words =
         s.Clips |> List.map (fun c -> $"""<span title="{h c.source}">{h (c.text.TrimEnd(',', ';', ':'))}</span>""") |> String.concat " "
     let sources = s.Clips |> List.map _.source |> List.distinct |> List.map h |> String.concat " · "
     let question = match s.Question with Some q -> $"""<p class="asked">Someone asked: “{h q}”</p>""" | None -> ""
+    let card =
+        if not s.HasImage then """<meta name="twitter:card" content="summary">""" else
+        $"""<meta property="og:image" content="{h origin}/api/share/{s.Id}/image">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">"""
     $$"""<!doctype html>
 <html lang="en">
 <head>
@@ -59,6 +90,7 @@ let page (s: Shared) =
 <meta property="og:title" content="{{h title}}">
 <meta property="og:description" content="{{h s.Caption}}">
 <meta property="og:type" content="website">
+{{card}}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#010203">
 <link rel="preconnect" href="https://fonts.googleapis.com">

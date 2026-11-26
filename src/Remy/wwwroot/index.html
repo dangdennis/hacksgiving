@@ -201,7 +201,7 @@
   const voice = new Audio(); voice.preload = 'auto';
   let unlocked = false, playingReply = null;
   function unlock() {
-    robot?.unlock();
+    robot?.unlock(); tuner.unlock();
     if (unlocked) return;
     unlocked = true;
     try { voice.src = SILENCE; voice.play().then(() => { if (voice.src === SILENCE) voice.pause(); }).catch(() => {}); } catch {}
@@ -237,6 +237,7 @@
     $('hint').textContent = HINTS[s]; $('say').classList.toggle('working', s === 'thinking');
     robot?.setThinking(s === 'thinking');
     if (s !== 'listening') robot?.setListening(false);
+    if (s === 'thinking') tuner.start(); else tuner.stop();
   }
   let lobes = [[255, 170, 70], [255, 110, 50], [255, 224, 170], [111, 211, 208], [150, 80, 40]];   // replaced by the robot's own colours
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -271,6 +272,37 @@
     requestAnimationFrame(drawOrb);
   }
   requestAnimationFrame(drawOrb);
+
+  // ---------- no dead air: while Remy thinks, it tunes its dial ----------
+  // Soft static sweeping across the band with faint data chirps, made in the browser.
+  const tuner = (() => {
+    let ctx = null, out = null, timer = null;
+    function build() {
+      ctx = new AudioContext();
+      out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.Q.value = 2.2; band.frequency.value = 1400;
+      const sweep = ctx.createOscillator(); sweep.frequency.value = 0.23;            // the dial drifting up and down the band
+      const depth = ctx.createGain(); depth.gain.value = 900; sweep.connect(depth).connect(band.frequency);
+      const hiss = ctx.createGain(); hiss.gain.value = 0.5;
+      noise.connect(band).connect(hiss).connect(out); noise.start(); sweep.start();
+    }
+    function chirp() {                                                                  // a station half-caught
+      const t = ctx.currentTime, osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'sine'; const f = 500 + Math.random() * 1600;
+      osc.frequency.setValueAtTime(f, t); osc.frequency.exponentialRampToValueAtTime(f * (0.6 + Math.random() * 0.9), t + 0.16);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g).connect(out); osc.start(t); osc.stop(t + 0.2);
+    }
+    return {
+      /** Call from a tap, so the browser lets it sound later. */
+      unlock() { try { if (!ctx) build(); if (ctx.state === 'suspended') ctx.resume(); } catch {} },
+      start() { if (!ctx) return; out.gain.setTargetAtTime(0.085, ctx.currentTime, 0.25); clearInterval(timer); timer = setInterval(() => Math.random() < 0.55 && chirp(), 420); },
+      stop() { if (!ctx) return; out.gain.setTargetAtTime(0, ctx.currentTime, 0.12); clearInterval(timer); },
+    };
+  })();
 
   // ---------- listening: record, show the voice, transcribe on the Sprite ----------
   const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
@@ -368,7 +400,6 @@
       showMain(data); addToLog(text, data, seen); showMemory();
       try { if (data.audio) sessionStorage.setItem('remy-last-audio', data.audio); } catch {}
       if (data.audio) await playReply(data); else setState('idle');
-      refreshBattery();
     } catch (err) {
       stop(); setState('idle'); say('Static only: ' + err.message, true);
       if (shown) showMain(shown); else $('spoken').textContent = 'Remy lost the signal. Try again.';
@@ -388,6 +419,38 @@
   $('replay').addEventListener('click', () => { unlock(); if (shown) playReply(shown); });
 
   // ---------- sharing: save a reply and show a link (the question only if ticked) ----------
+  /** The picture for link previews: this robot, and the words it said, as a 1200x630 JPEG. */
+  async function shareCard(reply) {
+    try {
+      if (!robot?.snapshot) return null;
+      const shot = new Image(); shot.src = robot.snapshot(); await shot.decode();
+      try { await document.fonts.ready; } catch {}
+      const W = 1200, H = 630, c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d');
+      g.fillStyle = '#010203'; g.fillRect(0, 0, W, H);
+      // the robot fills the left; the stage is wider than tall, so crop its middle
+      const side = Math.min(shot.width, shot.height * (640 / H));
+      g.drawImage(shot, (shot.width - side) / 2, 0, side, shot.height, 0, 0, 640, H);
+      const fade = g.createLinearGradient(440, 0, 640, 0); fade.addColorStop(0, 'rgba(1,2,3,0)'); fade.addColorStop(1, '#010203');
+      g.fillStyle = fade; g.fillRect(440, 0, 200, H);
+      const serif = getComputedStyle(document.documentElement).getPropertyValue('--display') || 'Georgia, serif';
+      g.fillStyle = '#ff8a3d'; g.font = `600 34px ${serif}`; g.fillText('Remy', 660, 96);
+      // the spoken line, wrapped, as large as fits
+      const text = '“' + ((reply.clips || []).map(c => c.text.replace(/[,;:]+$/, '')).join(' ') || reply.intended) + '”';
+      g.fillStyle = '#f1ece2';
+      let size = 60, lines = [];
+      for (; size >= 30; size -= 4) {
+        g.font = `400 ${size}px ${serif}`; lines = []; let line = '';
+        for (const word of text.split(/\s+/)) { const next = line ? line + ' ' + word : word; if (g.measureText(next).width > 480 && line) { lines.push(line); line = word; } else line = next; }
+        lines.push(line);
+        if (lines.length * size * 1.22 <= 380) break;
+      }
+      lines.slice(0, 9).forEach((l, i) => g.fillText(l, 660, 180 + i * size * 1.22));
+      g.fillStyle = '#9a968c'; g.font = '24px ui-sans-serif, system-ui, sans-serif';
+      g.fillText('A robot that speaks only in old recordings', 660, H - 56);
+      return c.toDataURL('image/jpeg', 0.86);
+    } catch (e) { console.warn('share card', e); return null; }
+  }
   function shareInto(row, replyId) {
     row.replaceChildren(); row.hidden = false;
     const btn = el('button', 'ghost', 'Create link');
@@ -396,7 +459,8 @@
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {
-        const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply_id: replyId, include_question: cb.checked }) });
+        const image = shown?.reply_id === replyId ? await shareCard(shown) : null;
+        const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reply_id: replyId, include_question: cb.checked, image }) });
         const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
         const url = location.origin + d.url;
         const link = el('input'); link.readOnly = true; link.value = url;
@@ -475,11 +539,10 @@
   function showWho() {
     const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
     if (!me.signed_in) return;
-    who.append(`${me.label} · battery ${Math.round((1 - me.budget_used) * 100)}% · `);
+    who.append(`${me.label} · `);
     const out = el('a', null, 'Sign out'); out.href = '#'; who.append(out);
     out.addEventListener('click', async (e) => { e.preventDefault(); await fetch('/api/signout', { method: 'POST' }); location.reload(); });
   }
-  async function refreshBattery() { try { me = await (await fetch('/api/me')).json(); showWho(); } catch {} }
   async function refreshMe() {
     try { me = await (await fetch('/api/me')).json(); } catch { me = { signed_in: false }; }
     $('signin').hidden = me.signed_in; $('gate').hidden = me.signed_in; $('talk').hidden = !me.signed_in;

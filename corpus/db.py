@@ -164,6 +164,8 @@ def connect(path=DB_PATH):
         con.execute("ALTER TABLE sources ADD COLUMN embedded_by TEXT")   # phrase-embedding model
     if "kind" not in {r[1] for r in con.execute("PRAGMA table_info(ingests)")}:
         con.execute("ALTER TABLE ingests ADD COLUMN kind TEXT NOT NULL DEFAULT 'wish'")
+    if "image" not in {r[1] for r in con.execute("PRAGMA table_info(shares)")}:
+        con.execute("ALTER TABLE shares ADD COLUMN image BLOB")     # JPEG card for link previews, made in the sharer's browser
     if "timeline" not in {r[1] for r in con.execute("PRAGMA table_info(shares)")}:
         con.execute("ALTER TABLE shares ADD COLUMN timeline TEXT")   # JSON: what plays when, for the robot
     for table in ("conversations", "shares"):   # Remy's mood for the reply (JSON, from TypeSafe AI)

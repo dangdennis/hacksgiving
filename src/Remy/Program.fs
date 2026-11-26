@@ -21,7 +21,8 @@ type SignInIn = { code: string }
 type CallIn = { message: string; progress_id: string }
 
 [<CLIMutable>]
-type ShareIn = { reply_id: string; include_question: bool }
+/// image: an optional JPEG data URL, the card for link previews (drawn in the sharer's browser).
+type ShareIn = { reply_id: string; include_question: bool; image: string }
 
 /// A reply kept briefly in memory so the visitor can choose to share it.
 type Recent = { Question: string option; Caption: string; Clips: Share.ClipInfo list; Mp3: byte[]; Timeline: Render.Segment' list; Mood: string }
@@ -449,13 +450,23 @@ let main args =
         match recent.TryGetValue(if isNull body.reply_id then "" else body.reply_id) with
         | true, r ->
             let q = if body.include_question then r.Question else None
-            let id = Share.create q r.Caption r.Clips r.Mp3 r.Timeline r.Mood
+            let id = Share.create q r.Caption r.Clips r.Mp3 r.Timeline r.Mood (Share.cardOf body.image)
             Results.Ok {| url = $"/r/{id}" |}
         | _ -> Results.NotFound {| error = "That reply has expired; ask Remy again to share a fresh one." |})).RequireRateLimiting("say") |> ignore
 
-    app.MapGet("/r/{id}", Func<string, IResult>(fun id ->
+    app.MapGet("/r/{id}", Func<string, HttpContext, IResult>(fun id ctx ->
         match Share.get id with
-        | Some s -> Results.Content(Share.page s, "text/html; charset=utf-8")
+        | Some s ->
+            // link previews need an absolute address; the proxy in front of the Sprite speaks https
+            let host = ctx.Request.Host.Value
+            let scheme = if host.StartsWith "localhost" || host.StartsWith "127.0.0.1" then "http" else "https"
+            Results.Content(Share.page $"{scheme}://{host}" s, "text/html; charset=utf-8")
+        | None -> Results.NotFound())) |> ignore
+    app.MapGet("/api/share/{id}/image", Func<string, HttpContext, IResult>(fun id ctx ->
+        match Share.image id with
+        | Some bytes ->
+            ctx.Response.Headers.CacheControl <- "public, max-age=86400"
+            Results.File(bytes, "image/jpeg")
         | None -> Results.NotFound())) |> ignore
 
     app.MapGet("/api/share/{id}/audio", Func<string, IResult>(fun id ->
