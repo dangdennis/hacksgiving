@@ -77,7 +77,6 @@ let page (s: Shared) =
   .spoken.playing span { opacity:.3; }
   .spoken.playing span.done { opacity:.9; }
   .spoken.playing span.on { opacity:1; color:var(--accent); text-shadow:0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
-  .meant { color:var(--muted); font-size:.95rem; margin:8px auto 0; max-width:34em; } .meant b { color:var(--fg); font-weight:500; }
   .play { margin:18px auto 0; width:76px; height:76px; border-radius:50%; border:0; cursor:pointer; display:grid; place-items:center; color:var(--on-accent);
           background:radial-gradient(circle at 40% 35%, #ffd9a0, var(--accent) 55%, #7a3410); box-shadow:0 0 34px rgba(255,138,61,.4); transition:transform .15s; }
   .play:hover { transform:scale(1.05); } .play svg { width:30px; height:30px; fill:currentColor; }
@@ -100,7 +99,6 @@ let page (s: Shared) =
 <main>
   {{question}}
   <div class="spoken" id="spoken">{{words}}</div>
-  <p class="meant">In plain English: <b>{{h s.Caption}}</b></p>
   <button class="play" id="play" aria-label="Play Remy's reply"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5.5v13l11-6.5z"/></svg></button>
   <audio id="player" preload="auto" src="/api/share/{{s.Id}}/audio"></audio>
   <p class="src">A robot with a broken voice box, speaking in public-domain recordings. Voices from: {{sources}}</p>

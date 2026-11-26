@@ -48,8 +48,6 @@
   .spoken.playing span { opacity:.3; }
   .spoken.playing span.done { opacity:.9; }
   .spoken.playing span.on { opacity:1; color:var(--accent); text-shadow:0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
-  .caption { color:var(--muted); font-size:.95rem; margin:8px auto 0; max-width:34em; overflow-wrap:anywhere; }
-  .caption b { color:var(--fg); font-weight:500; }
   .acts { display:flex; justify-content:center; gap:8px; margin-top:12px; flex-wrap:wrap; animation:rise .45s ease-out; }
 
   /* the dock: orb in the middle; stays in reach at the bottom of the screen */
@@ -86,7 +84,6 @@
   .q { align-self:flex-end; background:var(--chip); color:var(--fg); padding:10px 14px; border-radius:16px 16px 4px 16px; max-width:85%; overflow-wrap:anywhere; }
   .a { background:var(--card); border:1px solid var(--line); border-radius:16px 16px 16px 4px; padding:14px 16px; }
   .a .said { font:400 1.15rem/1.35 var(--display); }
-  .meant { margin-top:6px; color:var(--muted); font-size:.9rem; }
   .steps { margin:6px 0 0; padding-left:1.2em; color:var(--muted); font-size:.9rem; } .steps li { margin:2px 0; }
   details.made { margin-top:10px; font-size:.88rem; color:var(--muted); } details.made summary { cursor:pointer; }
   .divider { align-self:center; color:var(--muted); font-size:.75rem; text-transform:uppercase; letter-spacing:.1em; }
@@ -122,7 +119,6 @@
     <section class="say" id="say" aria-live="polite">
       <div class="status" id="status"></div>
       <div class="spoken" id="spoken">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches.</div>
-      <div class="caption" id="caption"></div>
       <div class="acts" id="acts" hidden><button class="ghost" id="replay">▶ Play again</button><button class="ghost" id="shareBtn">Share</button></div>
       <div class="share" id="shareRow" hidden></div>
     </section>
@@ -345,14 +341,12 @@
   /** Put a reply on the main view: caption, clips, and its buttons. */
   function showMain(reply) {
     shown = reply;
-    // the words Remy really said, clip by clip; under them, what they mean
+    // the words Remy really said, clip by clip
     const line = el('div', 'spoken'); line.id = 'spoken';
     const clips = reply.clips || [];
     clips.forEach((c, i) => { const w = el('span', null, c.text.replace(/[,;:]+$/, '') + (i < clips.length - 1 ? ' ' : '')); w.title = c.source; line.appendChild(w); });
     if (!clips.length) line.textContent = reply.intended;
     $('spoken').replaceWith(line);
-    const cap = $('caption'); cap.replaceChildren();
-    if (clips.length) { cap.append('In plain English: '); cap.appendChild(el('b', null, reply.intended)); }
     $('acts').hidden = !reply.audio; $('shareBtn').hidden = !reply.reply_id;
     $('shareRow').hidden = true; $('shareRow').replaceChildren();
   }
@@ -360,7 +354,7 @@
     if (asking) return;
     asking = true; setState('thinking'); $('b').disabled = true;
     say(`You: “${text}”`);
-    $('spoken').textContent = '…'; $('spoken').classList.remove('playing'); $('caption').replaceChildren(); $('acts').hidden = true; $('shareRow').hidden = true;
+    $('spoken').textContent = '…'; $('spoken').classList.remove('playing'); $('acts').hidden = true; $('shareRow').hidden = true;
     const progressId = newProgressId(), seen = [];
     const stop = follow(progressId, (line) => { seen.push(line); say(line); });
     try {
@@ -420,8 +414,7 @@
     $('empty').hidden = true;
     log.appendChild(el('div', 'q', question));
     const box = el('div', 'a'); log.appendChild(box);
-    if (reply.clips?.length) { box.appendChild(el('div', 'said', reply.clips.map(c => c.text).join(' '))); box.appendChild(el('div', 'meant', 'In plain English: ' + reply.intended)); }
-    else box.appendChild(el('div', 'said', reply.intended));
+    box.appendChild(el('div', 'said', reply.clips?.length ? reply.clips.map(c => c.text).join(' ') : reply.intended));
     if (reply.audio) {
       const row = el('div', 'share');
       const play = el('button', 'ghost', '▶ Play');
