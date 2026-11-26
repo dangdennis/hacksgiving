@@ -58,8 +58,8 @@ let page (s: Shared) =
 <meta property="og:description" content="{{h s.Caption}}">
 <meta property="og:type" content="website">
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --on-accent2:#fff; --stage:#e7dfd1; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --on-accent2:#0f2a2a; --stage:#1d1a17; } }
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --on-accent2:#fff; --stage:#14161b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --on-accent2:#0f2a2a; --stage:#14161b; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
   main { max-width:640px; margin:0 auto; padding:32px 16px 48px; display:flex; flex-direction:column; gap:14px; }

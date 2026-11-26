@@ -24,18 +24,30 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 | `src/Remy/Program.fs` | ASP.NET Core endpoints |
 | `src/Remy/wwwroot/index.html` | Web UI |
 
+### Talking to Remy
+
+The main page (`wwwroot/index.html`) is voice-first: you see Remy, a caption, and one glowing orb.
+
+1. **Tap the orb.** The browser records your voice; Remy leans in, its fins perk forward, and its eyes and chest vents follow your loudness. The orb (a canvas of drifting coloured lobes) swells with your voice.
+2. **Tap it again when you're done** (it stops by itself after 15 seconds). Whisper transcribes the recording on the Sprite.
+3. **Remy thinks.** Its eyes sweep and every gear turns, and the live steps appear above the caption.
+4. **Remy speaks.** The reply plays by itself, the orb follows Remy's voice, and each clip chip lights up as it's spoken. Tap the orb to stop; "Play again" and "Share" sit under the caption.
+
+Every reply plays through one audio element, which the first tap unlocks with a moment of silence: browsers only start audio from a tap, and the reply arrives many seconds later. The keyboard button opens a text box, and the speech-bubble button opens the conversation so far, with "How Remy made this" for each reply. If the microphone is blocked or missing, the page falls back to typing.
+
 ### Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed. Every part maps to something real (`GET /api/robot`, `src/Remy/Robot.fs`):
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed: an armoured machine with hard edges, a wedge chest, shoulder plates, a visored helmet with slit eyes and a battle mask. Every part maps to something real (`GET /api/robot`, `src/Remy/Robot.fs`):
 
-- **Gears in the glass dome:** one per recording your replies have drawn on, sized by how much speech came from it, each with a stable colour. While Remy speaks, the gear of the recording speaking spins and glows.
-- **Chest grille:** pulses with the live loudness of the audio.
-- **Pistons, antenna, eyes:** follow the gestures between phrases (transform fires the pistons, warble wobbles the antenna, glitch flickers the eyes, scan sweeps them, power-down dims them).
-- **Hex-nut badges:** words you wished for that Remy has since learned.
+- **Gears behind the chest window:** one per recording your replies have drawn on, sized by how much speech came from it, each with a stable colour. While Remy speaks, the gear of the recording speaking spins and glows.
+- **Chest vents:** glow with the live loudness of the audio (or of your voice, while it listens).
+- **Shoulder plates, forearms, pistons, antenna, eyes:** follow the gestures between phrases (transform lifts the shoulder plates, turns the forearms and rotates the window frame; warble wobbles the antenna; glitch flickers the eyes; scan sweeps them; power-down dims them). The same plate-shift plays when the page loads and when Remy starts listening.
+- **Collar bolts:** words you wished for that Remy has since learned.
+- **Ear fins:** turn with the radio dial.
 
-**Ray-traced idle portrait:** on desktop, after about 3 seconds with no audio and no dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly. The glass dome refracts the gears, the glowing eyes light the visor, and shadows soften, refining for up to 400 samples. Any click, drag or audio returns to real time.
+**Ray-traced idle portrait:** on desktop, after about 3 seconds with no audio, listening or dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly. The window glass refracts the gears, the glowing eyes light the visor, and shadows soften, refining for up to 400 samples. Any click, drag or audio returns to real time.
 
-The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated enamel, metal trim, dark glass visor, a glass dome), lit by a studio environment with bloom on the eyes and lights. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to the simple face.
+The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated metallic paint, dark armour, bare-metal trim, a black glass visor), lit by a studio environment with a cool rim light and bloom on the eyes and vents. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to a simple face.
 
 ### Remy's moods (TypeSafe AI)
 

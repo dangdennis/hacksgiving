@@ -2,62 +2,88 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Remy</title>
 <style>
-  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --stage:#e7dfd1; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --fg:#efe9de; --muted:#a39a8b; --card:#211f1b; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#38342d; --chip:#2b2823; --stage:#1d1a17; } }
+  :root { --bg:#f4efe6; --fg:#24211d; --muted:#6f675c; --card:#fffdf8; --accent:#d9480f; --accent2:#1c7c7d; --line:#ddd3c2; --chip:#efe6d6; --stage:#14161b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1013; --fg:#efe9de; --muted:#a39a8b; --card:#1b1c21; --accent:#ff7a3d; --accent2:#4fc3c4; --line:#2e3038; --chip:#26272e; --stage:#14161b; } }
   * { box-sizing:border-box; }
+  html, body { height:100%; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, sans-serif; }
-  main { max-width:760px; margin:0 auto; padding:24px 16px 180px; }
-  header { display:flex; align-items:center; gap:16px; margin-bottom:20px; }
-  nav.top { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px 18px; font-size:.92rem; margin:0 0 12px; } nav.top a { color:var(--accent2); }
-  .face { width:72px; height:72px; border-radius:18px; background:var(--card); border:2px solid var(--line); display:grid; place-items:center; position:relative; flex:none; }
-  .eyes { display:flex; gap:12px; } .eye { width:14px; height:14px; border-radius:50%; background:var(--accent2); transition:transform .1s; }
-  .grill { position:absolute; bottom:12px; width:36px; height:6px; border-radius:3px; background:repeating-linear-gradient(90deg,var(--muted) 0 3px,transparent 3px 6px); }
-  .talking .eye { animation:blink .35s infinite alternate; } .talking .grill { background:repeating-linear-gradient(90deg,var(--accent) 0 3px,transparent 3px 6px); }
-  @keyframes blink { to { transform:scaleY(.4); } }
-  h1 { margin:0; font-size:1.7rem; letter-spacing:.02em; } .sub { margin:2px 0 0; color:var(--muted); }
+  a { color:var(--accent2); }
+  [hidden] { display:none !important; }
+  .app { max-width:860px; margin:0 auto; padding:10px 16px calc(14px + env(safe-area-inset-bottom)); min-height:100dvh; display:flex; flex-direction:column; }
+  nav.top { display:flex; align-items:center; gap:6px 18px; flex-wrap:wrap; font-size:.92rem; margin:0 0 10px; }
+  nav.top .name { font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-right:auto; }
+
+  /* the stage: Remy */
+  .stage { flex:1 1 auto; min-height:260px; max-height:62dvh; border-radius:26px; overflow:hidden; position:relative;
+           background:radial-gradient(120% 90% at 50% 20%, #23262e 0%, var(--stage) 55%, #0b0c0f 100%); }
+  .stage canvas { cursor:grab; }
+  .stage::after { content:''; position:absolute; inset:0; pointer-events:none; border-radius:inherit; box-shadow:inset 0 0 90px rgba(0,0,0,.55); }
+  .stage-hint { position:absolute; right:14px; bottom:10px; color:#8d93a0; font-size:.75rem; pointer-events:none; z-index:1; }
+  .face { position:absolute; inset:0; margin:auto; width:96px; height:96px; border-radius:22px; background:#1d2027; border:2px solid #343844; display:grid; place-items:center; }
+  .eyes { display:flex; gap:16px; } .eye { width:22px; height:8px; border-radius:2px; background:#7fe7ff; }
+
+  /* what was said */
+  .say { text-align:center; padding:14px 6px 0; min-height:7.2em; }
+  .status { color:var(--muted); font-size:.92rem; min-height:1.5em; overflow-wrap:anywhere; }
+  .status.err { color:#e03131; }
+  .working .status { animation:fadepulse .8s infinite alternate; }
+  @keyframes fadepulse { to { opacity:.5; } }
+  .caption { font-size:clamp(1.15rem, 2.6vw, 1.5rem); font-weight:600; line-height:1.35; margin:4px auto 0; max-width:34em; overflow-wrap:anywhere; }
+  .clips { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:10px; }
+  .clip { background:var(--chip); border-radius:8px; padding:2px 8px; font-size:.85rem; color:var(--muted); cursor:help; transition:background .15s, color .15s; }
+  .clip.on { background:var(--accent2); color:#fff; }
+  .acts { display:flex; justify-content:center; gap:8px; margin-top:10px; flex-wrap:wrap; }
+
+  /* the dock: orb in the middle */
+  /* stays in reach at the bottom of the screen, whatever is above it */
+  #talk { position:sticky; bottom:0; z-index:2; padding-bottom:calc(6px + env(safe-area-inset-bottom)); background:linear-gradient(to bottom, transparent, var(--bg) 26px); }
+  .dock { display:flex; justify-content:center; align-items:center; gap:30px; padding:16px 0 2px; }
+  .orb { --lvl:0; width:104px; height:104px; border-radius:50%; border:0; padding:0; position:relative; cursor:pointer; background:#0b0d18; flex:none;
+         box-shadow:0 0 0 1px rgba(255,255,255,.08), 0 10px 30px rgba(20,30,90,.35), 0 0 calc(18px + var(--lvl) * 60px) calc(var(--lvl) * 14px) rgba(90,170,255,.55);
+         transform:scale(calc(1 + var(--lvl) * .1)); transition:transform .08s linear; -webkit-tap-highlight-color:transparent; }
+  .orb canvas { width:100%; height:100%; border-radius:50%; display:block; }
+  .orb svg { position:absolute; inset:0; margin:auto; width:34px; height:34px; fill:#fff; opacity:.95; pointer-events:none; transition:opacity .2s; filter:drop-shadow(0 1px 4px rgba(0,0,0,.4)); }
+  .orb[data-state="listening"] svg, .orb[data-state="thinking"] svg, .orb[data-state="speaking"] svg { opacity:0; }
+  .orb:focus-visible { outline:3px solid var(--accent2); outline-offset:4px; }
+  .orb:disabled { cursor:default; }
+  .side { width:48px; height:48px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; display:grid; place-items:center; padding:0; position:relative; }
+  .side svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .side[aria-expanded="true"] { border-color:var(--accent2); color:var(--accent2); }
+  .hint { text-align:center; color:var(--muted); font-size:.88rem; min-height:1.4em; margin:6px 0 0; }
+
+  /* typing instead, signing in */
+  form.row { display:flex; gap:8px; margin:10px auto 0; width:100%; max-width:560px; }
+  input { flex:1; min-width:0; padding:12px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
+  button.go { padding:12px 18px; border:0; border-radius:12px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.55; }
+  button.ghost { background:transparent; color:var(--accent2); border:1px solid var(--line); padding:6px 12px; border-radius:8px; font:inherit; font-size:.9rem; cursor:pointer; }
+  .gate { text-align:center; color:var(--muted); font-size:.85rem; margin:8px auto 0; max-width:560px; }
+  .memo { text-align:center; color:var(--muted); font-size:.82rem; margin:8px 0 0; }
+
+  /* the conversation so far */
+  #history { margin-top:18px; border-top:1px solid var(--line); padding-top:16px; }
   #log { display:flex; flex-direction:column; gap:14px; }
   .q { align-self:flex-end; background:var(--accent); color:#fff; padding:10px 14px; border-radius:14px 14px 4px 14px; max-width:85%; overflow-wrap:anywhere; }
   .a { background:var(--card); border:1px solid var(--line); border-radius:14px 14px 14px 4px; padding:14px; }
-  .meant { color:var(--muted); font-size:.92rem; margin-top:10px; } .meant b { color:var(--fg); font-weight:600; }
-  .steps { margin:0; padding-left:1.1em; color:var(--muted); font-size:.9rem; } .steps li { margin:2px 0; }
-  .steps li:last-child { color:var(--fg); } .working .steps li:last-child { animation:fadepulse .7s infinite alternate; }
-  @keyframes fadepulse { to { opacity:.45; } }
+  .a .clips { justify-content:flex-start; margin-top:0; }
+  .meant { margin-top:8px; font-weight:600; }
+  .steps { margin:6px 0 0; padding-left:1.2em; color:var(--muted); font-size:.9rem; } .steps li { margin:2px 0; }
   details.made { margin-top:10px; font-size:.88rem; color:var(--muted); } details.made summary { cursor:pointer; }
-  .clips { display:flex; flex-wrap:wrap; gap:6px; }
-  .clip { background:var(--chip); border-radius:8px; padding:3px 8px; font-size:.95rem; cursor:help; }
-  .clip.on { outline:2px solid var(--accent2); }
-  audio { width:100%; margin-top:10px; }
   .divider { align-self:center; color:var(--muted); font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; }
-  .memo { color:var(--muted); font-size:.85rem; margin:14px 0 0; } .memo a { color:var(--accent2); }
-  .gate { max-width:760px; margin:6px auto 0; color:var(--muted); font-size:.82rem; } .gate a { color:var(--accent2); }
   .share { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; color:var(--muted); }
   .share input[readonly] { flex:1; min-width:0; padding:6px 8px; font-size:.85rem; }
-  .share a { color:var(--accent2); }
-  button.ghost { background:transparent; color:var(--accent2); border:1px solid var(--line); padding:6px 12px; border-radius:8px; font-size:.9rem; }
-  .err { color:#c92a2a; }
-  form { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:12px 16px; }
-  form div { max-width:760px; margin:0 auto; display:flex; gap:8px; }
-  input { flex:1; min-width:0; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
-  button { padding:12px 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
-  button:disabled { opacity:.5; cursor:wait; }
-  .mic { background:var(--card); color:var(--fg); border:1px solid var(--line); padding:12px 14px; }
-  .mic.rec { background:#c92a2a; color:#fff; border-color:transparent; animation:blink .6s infinite alternate; }
-  .note { align-self:center; color:var(--muted); font-size:.85rem; }
-  #learning { margin-top:24px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.92rem; color:var(--muted); }
-  #learning b { color:var(--fg); font-weight:600; }
-  #learning .row { margin:2px 0; }
-  .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:blink .8s infinite alternate; }
-  .stage { height:320px; border-radius:18px; overflow:hidden; background:var(--stage); margin-bottom:14px; position:relative; }
-  .stage:empty { display:none; }
-  .stage canvas { cursor:grab; }
-  .stage-hint { position:absolute; right:12px; bottom:10px; color:var(--muted); font-size:.75rem; pointer-events:none; }
-  @media (max-width:520px) { .stage { height:250px; } }
+  .empty { color:var(--muted); text-align:center; font-size:.92rem; }
+  #learning { margin-top:18px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.9rem; color:var(--muted); }
+  #learning b { color:var(--fg); font-weight:600; } #learning .row { margin:2px 0; }
+  .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:fadepulse .8s infinite alternate; }
+  @media (max-width:520px) { .orb { width:88px; height:88px; } .dock { gap:22px; } .stage { border-radius:20px; max-height:46dvh; } .say { min-height:6em; padding-top:10px; } }
+  @media (prefers-reduced-motion: reduce) { .orb { transition:none; transform:none; } }
 </style>
 <script type="importmap">
-{ "imports": {
+  { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
@@ -66,37 +92,200 @@
 </script>
 </head>
 <body>
-<main>
-  <nav class="top"><a href="/radio.html">📻 Radio</a><a href="/stats.html">Library stats</a><a href="/faq.html">FAQ</a></nav>
-  <div class="stage" id="stage"></div>
-  <header>
-    <div class="face" id="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div><div class="grill"></div></div>
-    <div><h1>Remy</h1><p class="sub">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches. Ask me anything.</p></div>
-  </header>
-  <div id="log"></div>
-  <p id="memory" class="memo" hidden>Remy remembers your conversation on this device. <a href="#" id="forget">Forget me</a></p>
+<main class="app">
+  <nav class="top"><span class="name">Remy</span><a href="/radio.html">📻 Radio</a><a href="/stats.html">Library stats</a><a href="/faq.html">FAQ</a></nav>
+
+  <div class="stage" id="stage"><div class="face" id="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div></div>
+
+  <section class="say" id="say" aria-live="polite">
+    <div class="status" id="status"></div>
+    <div class="caption" id="caption">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches.</div>
+    <div class="clips" id="clips"></div>
+    <div class="acts" id="acts" hidden><button class="ghost" id="replay">▶ Play again</button><button class="ghost" id="shareBtn">Share</button></div>
+    <div class="share" id="shareRow" hidden></div>
+  </section>
+
+  <div id="talk" hidden>
+    <div class="dock">
+      <button class="side" id="typeBtn" aria-label="Type instead" aria-expanded="false" title="Type instead">
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></svg></button>
+      <button class="orb" id="orb" data-state="idle" aria-label="Talk to Remy">
+        <canvas id="orbCanvas" width="208" height="208"></canvas>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.42V20H9a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2h-2v-2.08a6.5 6.5 0 0 0 5.5-6.42Z"/></svg>
+      </button>
+      <button class="side" id="historyBtn" aria-label="Conversation" aria-expanded="false" title="Conversation">
+        <svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H9.5L5 19.5v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></button>
+    </div>
+    <p class="hint" id="hint">Tap to talk</p>
+    <form class="row" id="f" hidden>
+      <input id="q" autocomplete="off" placeholder="Ask Remy…" aria-label="Ask Remy" required>
+      <button class="go" id="b">Ask</button>
+    </form>
+  </div>
+
+  <form class="row" id="signin" hidden>
+    <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
+    <button class="go" id="sb">Sign in</button>
+  </form>
+  <p class="gate" id="gate" hidden>Talking to Remy needs an invite code. The <a href="/radio.html">radio</a> is open to everyone.</p>
   <p id="who" class="memo" hidden></p>
-  <section id="learning" hidden></section>
+
+  <section id="history" hidden>
+    <div id="log"></div>
+    <p class="empty" id="empty">Nothing yet. Tap the orb and say hello.</p>
+    <p id="memory" class="memo" hidden>Remy remembers your conversation on this device. <a href="#" id="forget">Forget me</a></p>
+    <section id="learning" hidden></section>
+  </section>
 </main>
-<form id="signin" hidden><div>
-  <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
-  <button id="sb">Sign in</button>
-</div><p class="gate">Remy runs on a real Claude API key, so asking needs an invite code. Shared replies, the <a href="/radio.html">radio</a> and <a href="/stats.html">stats</a> are open to everyone.</p></form>
-<form id="f" hidden><div>
-  <input id="q" autocomplete="off" placeholder="Ask Remy…" required>
-  <button type="button" id="mic" class="mic" title="Speak your question (click to start, click again to stop)" aria-label="Speak your question" hidden>🎙</button>
-  <button id="b">Ask</button>
-</div></form>
-<script>
+
+<script type="module">
   const $ = (id) => document.getElementById(id);
-  const log = $('log'), face = $('face');
+  const log = $('log');
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   // The session id lives in this browser so Remy remembers returning visitors.
   const store = { get() { try { return localStorage.getItem('remy-session'); } catch { return null; } },
                   set(v) { try { v ? localStorage.setItem('remy-session', v) : localStorage.removeItem('remy-session'); } catch {} } };
   let sid = store.get();
-  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  // Follow the work on the server (GET /api/progress/<id>) until stop() is called or it's done.
+
+  // ---------- Remy (robot.js); without WebGL a simple face stays ----------
+  let robot = null, robotLoading = null;
+  async function loadRobot() {
+    if (robotLoading) return robotLoading;
+    robotLoading = (async () => {
+      try {
+        const { createRobot, webglAvailable } = await import('/robot.js');
+        if (!webglAvailable()) return;
+        const spec = await (await fetch('/api/robot')).json();
+        const stage = $('stage');
+        robot?.dispose(); robot = await createRobot(stage, spec);
+        const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => hint.remove(), 6000);
+      } catch (e) { console.error('robot', e); }
+      robotLoading = null;
+    })();
+    return robotLoading;
+  }
+
+  // ---------- one voice: every reply plays through this element ----------
+  // Browsers only let audio start from a tap, and a reply arrives long after the tap,
+  // so the tap "unlocks" this element with a moment of silence.
+  const SILENCE = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+  const voice = new Audio(); voice.preload = 'auto';
+  let unlocked = false, playingReply = null;
+  function unlock() {
+    robot?.unlock();
+    if (unlocked) return;
+    unlocked = true;
+    try { voice.src = SILENCE; voice.play().then(() => { if (voice.src === SILENCE) voice.pause(); }).catch(() => {}); } catch {}
+  }
+  async function playReply(reply) {
+    if (!reply?.audio) return;
+    playingReply = reply;
+    voice.pause(); voice.src = reply.audio;
+    robot?.play(voice, reply.timeline || null, reply.mood);
+    try { await voice.play(); } catch { setState('idle'); $('hint').textContent = 'Tap “Play again” to hear Remy'; }
+  }
+  voice.addEventListener('playing', () => { if (voice.src !== SILENCE && playingReply) setState('speaking'); });
+  for (const ev of ['ended', 'pause', 'error']) voice.addEventListener(ev, () => { if (state === 'speaking') setState('idle'); markClip(-1); });
+  // light up the clip being spoken (speech segments of the timeline are the clips, in order)
+  voice.addEventListener('timeupdate', () => {
+    if (playingReply !== shown || !shown?.timeline) return;
+    const speech = shown.timeline.filter(s => s.kind === 'speech');
+    markClip(speech.findIndex(s => voice.currentTime >= s.start && voice.currentTime < s.end));
+  });
+  function markClip(i) { [...$('clips').children].forEach((c, k) => c.classList.toggle('on', k === i)); }
+
+  // ---------- the orb ----------
+  // idle: a button. listening: follows your voice. thinking: swirls. speaking: follows Remy's voice.
+  let state = 'idle', orbLevel = 0, micLevel = () => 0;
+  const orb = $('orb'), octx = $('orbCanvas').getContext('2d');
+  const HINTS = { idle: 'Tap to talk', listening: 'Listening… tap when you’re done', thinking: 'Remy is finding the words…', speaking: 'Tap to stop' };
+  const LABELS = { idle: 'Talk to Remy', listening: 'Done talking', thinking: 'Remy is thinking', speaking: 'Stop Remy' };
+  function setState(s) {
+    state = s; orb.dataset.state = s; orb.setAttribute('aria-label', LABELS[s]); orb.disabled = s === 'thinking';
+    $('hint').textContent = HINTS[s]; $('say').classList.toggle('working', s === 'thinking');
+    robot?.setThinking(s === 'thinking');
+    if (s !== 'listening') robot?.setListening(false);
+  }
+  const LOBES = [[61, 225, 255], [255, 79, 216], [91, 108, 255], [255, 138, 61], [120, 255, 190]];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function drawOrb(ms) {
+    const t = ms / 1000, W = 208, R = W / 2;
+    const target = state === 'listening' ? micLevel() : state === 'speaking' ? (robot?.level ?? 0.3) : state === 'thinking' ? 0.22 + 0.08 * Math.sin(t * 5) : 0.1 + 0.05 * Math.sin(t * 1.6);
+    orbLevel += (target - orbLevel) * (target > orbLevel ? 0.35 : 0.12);
+    orb.style.setProperty('--lvl', (state === 'idle' || state === 'thinking' ? 0 : orbLevel).toFixed(3));
+    const speed = calm ? 0.15 : state === 'thinking' ? 2.6 : state === 'idle' ? 0.35 : 0.9 + orbLevel * 2;
+    octx.globalCompositeOperation = 'source-over';
+    const base = octx.createRadialGradient(R, R * 0.8, 0, R, R, R);
+    base.addColorStop(0, '#1a2050'); base.addColorStop(1, '#070812');
+    octx.fillStyle = base; octx.fillRect(0, 0, W, W);
+    octx.globalCompositeOperation = 'lighter';
+    LOBES.forEach(([r, g, b], i) => {
+      const a = t * speed * (0.6 + i * 0.17) * (i % 2 ? -1 : 1) + i * 1.3;
+      const orbit = R * (0.2 + 0.3 * orbLevel + 0.06 * Math.sin(t * 1.3 + i));
+      const x = R + Math.cos(a) * orbit, y = R + Math.sin(a * 1.13) * orbit;
+      const rad = R * (0.5 + 0.55 * orbLevel + 0.08 * Math.sin(t * 2.1 + i * 2));
+      const grad = octx.createRadialGradient(x, y, 0, x, y, rad);
+      const alpha = state === 'thinking' ? 0.5 : 0.42 + 0.45 * orbLevel;
+      grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`); grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      octx.fillStyle = grad; octx.fillRect(0, 0, W, W);
+    });
+    octx.globalCompositeOperation = 'source-over';
+    const shine = octx.createRadialGradient(R * 0.7, R * 0.5, 0, R * 0.7, R * 0.5, R * 0.9);
+    shine.addColorStop(0, 'rgba(255,255,255,.28)'); shine.addColorStop(1, 'rgba(255,255,255,0)');
+    octx.fillStyle = shine; octx.fillRect(0, 0, W, W);
+    const edge = octx.createRadialGradient(R, R, R * 0.72, R, R, R);
+    edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(4,5,14,.6)');
+    octx.fillStyle = edge; octx.fillRect(0, 0, W, W);
+    requestAnimationFrame(drawOrb);
+  }
+  requestAnimationFrame(drawOrb);
+
+  // ---------- listening: record, show the voice, transcribe on the Sprite ----------
+  const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  let rec = null, stopTimer = null, micCtx = null;
+  function say(status, isErr) { const s = $('status'); s.textContent = status || ''; s.classList.toggle('err', !!isErr); }
+  async function startListening() {
+    if (!canRecord) { openTyping(true); say('This browser can’t record, so type to Remy instead.'); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { openTyping(true); say('Remy can’t hear you: the microphone is blocked. You can type instead.', true); return; }
+    voice.pause();
+    // loudness for the orb and for Remy
+    try {
+      micCtx = micCtx || new AudioContext(); if (micCtx.state === 'suspended') await micCtx.resume();
+      const an = micCtx.createAnalyser(); an.fftSize = 512; const data = new Float32Array(an.fftSize);
+      micCtx.createMediaStreamSource(stream).connect(an);
+      micLevel = () => { an.getFloatTimeDomainData(data); let s = 0; for (const v of data) s += v * v; return Math.min(1, Math.sqrt(s / data.length) * 6); };
+    } catch { micLevel = () => 0.3 + 0.2 * Math.sin(performance.now() / 150); }
+    const chunks = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      clearTimeout(stopTimer); stream.getTracks().forEach(t => t.stop());
+      setState('thinking'); say('Remy is listening back…');
+      try {
+        const r = await fetch('/api/transcribe', { method: 'POST', body: new Blob(chunks, { type: rec.mimeType }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) { await refreshMe(); throw new Error(d.error || 'Sign in first.'); }
+        if (!r.ok) throw new Error(d.error || r.statusText);
+        if (!d.text) { setState('idle'); say('Remy didn’t catch that. Try again, a little closer to the mic.'); return; }
+        await ask(d.text);
+      } catch (err) { setState('idle'); say('Static only: ' + err.message, true); }
+    };
+    rec.start(); setState('listening'); say('');
+    robot?.setListening(true, () => micLevel());
+    stopTimer = setTimeout(() => rec?.state === 'recording' && rec.stop(), 15000);   // the Sprite accepts short recordings
+  }
+  orb.addEventListener('click', () => {
+    unlock();
+    if (state === 'idle') startListening();
+    else if (state === 'listening') { if (rec?.state === 'recording') rec.stop(); }
+    else if (state === 'speaking') voice.pause();
+  });
+
+  // ---------- asking ----------
   function newProgressId() { try { return crypto.randomUUID(); } catch { return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''); } }
+  // Follow the work on the server (GET /api/progress/<id>) until stop() is called or it's done.
   function follow(id, onLine) {
     let since = 0, stopped = false;
     (async () => {
@@ -107,6 +296,7 @@
           const r = await fetch(`/api/progress/${id}?since=${since}`);
           if (!r.ok) continue;
           const d = await r.json();
+          if (stopped) break;                      // the reply arrived while this was in flight
           for (const line of d.lines) onLine(line);
           since += d.lines.length;
           if (d.done) break;
@@ -115,64 +305,59 @@
     })();
     return () => { stopped = true; };
   }
-
-  // Past exchanges from earlier visits, replayable, with a way to forget them.
-  async function loadHistory() {
-    if (!sid) return;
+  let shown = null, asking = false;
+  /** Put a reply on the main view: caption, clips, and its buttons. */
+  function showMain(reply) {
+    shown = reply;
+    $('caption').textContent = reply.intended;
+    const clips = $('clips'); clips.replaceChildren();
+    for (const c of reply.clips || []) { const chip = el('span', 'clip', c.text); chip.title = c.source; clips.appendChild(chip); }
+    $('acts').hidden = !reply.audio; $('shareBtn').hidden = !reply.reply_id;
+    $('shareRow').hidden = true; $('shareRow').replaceChildren();
+  }
+  async function ask(text) {
+    if (asking) return;
+    asking = true; setState('thinking'); $('b').disabled = true;
+    say(`You: “${text}”`);
+    $('caption').textContent = '…'; $('clips').replaceChildren(); $('acts').hidden = true; $('shareRow').hidden = true;
+    const progressId = newProgressId(), seen = [];
+    const stop = follow(progressId, (line) => { seen.push(line); say(line); });
     try {
-      const r = await fetch('/api/history/' + sid); if (!r.ok) return;
-      const turns = await r.json(); if (!turns.length) return;
-      log.appendChild(el('div', 'divider', 'Last time'));
-      for (const t of turns) {
-        log.appendChild(el('div', 'q', t.question));
-        const box = el('div', 'a'); log.appendChild(box);
-        showReply(box, { ...t, audio: null, reply_id: null });
-        const play = el('button', 'ghost', '▶ Play'); play.style.marginTop = '10px';
-        play.addEventListener('click', () => {
-          const a = el('audio'); a.controls = true; a.src = t.audio; play.replaceWith(a);
-          a.addEventListener('play', () => window.remyRobot?.play(a, null, t.mood));
-          a.addEventListener('play', () => face.classList.add('talking'));
-          for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
-          a.play().catch(() => {});
-        });
-        box.appendChild(play);
-      }
-      log.appendChild(el('div', 'divider', 'Today'));
-      showMemory();
-    } catch {}
-  }
-  function showMemory() {
-    const m = $('memory'); if (!sid) { m.hidden = true; return; }
-    m.hidden = false;
-  }
-  async function forgetMe() {
-    if (!sid || !confirm('Delete your conversation with Remy from the server?')) return;
-    try { await fetch('/api/history/' + sid, { method: 'DELETE' }); } catch {}
-    sid = null; store.set(null); log.replaceChildren(); showMemory();
-  }
-
-  function showReply(box, data) {
-    box.textContent = '';
-    const clips = el('div', 'clips');
-    for (const c of data.clips) { const chip = el('span', 'clip', c.text); chip.title = c.source; clips.appendChild(chip); }
-    if (data.clips.length) box.appendChild(clips);
-    const meant = el('div', 'meant'); meant.append('In plain English: '); meant.appendChild(el('b', null, data.intended));
-    box.appendChild(meant);
-    if (data.audio) {
-      const a = el('audio'); a.controls = true; a.src = data.audio; box.appendChild(a);
-      a.addEventListener('play', () => window.remyRobot?.play(a, data.timeline, data.mood));
-      a.addEventListener('play', () => face.classList.add('talking'));
-      for (const ev of ['pause', 'ended']) a.addEventListener(ev, () => face.classList.remove('talking'));
-      a.play().catch(() => {});
+      const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: sid, progress_id: progressId }) });
+      const data = await r.json().catch(() => ({}));
+      stop();
+      if (r.status === 401) refreshMe();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      sid = data.session_id; store.set(sid);
+      say(`You: “${text}”`);
+      showMain(data); addToLog(text, data, seen); showMemory();
+      try { if (data.audio) sessionStorage.setItem('remy-last-audio', data.audio); } catch {}
+      if (data.audio) await playReply(data); else setState('idle');
+      refreshBattery();
+    } catch (err) {
+      stop(); setState('idle'); say('Static only: ' + err.message, true);
+      $('caption').textContent = shown?.intended ?? '';
+      if (shown) showMain(shown);
     }
-    if (data.reply_id) box.appendChild(shareRow(data.reply_id));
+    asking = false; $('b').disabled = false;
   }
+  $('f').addEventListener('submit', (e) => {
+    e.preventDefault(); unlock();
+    const text = $('q').value.trim(); if (!text) return;
+    $('q').value = ''; ask(text);
+  });
+  function openTyping(on) {
+    $('f').hidden = !on; $('typeBtn').setAttribute('aria-expanded', String(on));
+    if (on) $('q').focus();
+  }
+  $('typeBtn').addEventListener('click', () => openTyping($('f').hidden));
+  $('replay').addEventListener('click', () => { unlock(); if (shown) playReply(shown); });
 
-  // Share: save this reply and show a link. The question is only included if ticked.
-  function shareRow(replyId) {
-    const row = el('div', 'share');
-    const btn = el('button', 'ghost', 'Share');
-    const lab = el('label'); const cb = el('input'); cb.type = 'checkbox'; lab.append(cb, ' include my question');
+  // ---------- sharing: save a reply and show a link (the question only if ticked) ----------
+  function shareInto(row, replyId) {
+    row.replaceChildren(); row.hidden = false;
+    const btn = el('button', 'ghost', 'Create link');
+    const lab = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.style.flex = 'none'; lab.append(cb, ' include my question');
     row.append(btn, lab);
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -187,33 +372,53 @@
         row.replaceChildren(link, copy, open);
       } catch (err) { btn.disabled = false; btn.textContent = 'Share failed, retry'; btn.title = err.message; }
     });
-    return row;
   }
+  $('shareBtn').addEventListener('click', () => { if (shown?.reply_id) shareInto($('shareRow'), shown.reply_id); });
 
-  $('f').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const text = $('q').value.trim(); if (!text) return;
-    log.appendChild(el('div', 'q', text)); $('q').value = ''; $('b').disabled = true;
-    const box = el('div', 'a working'); log.appendChild(box);
-    // what Remy is doing, live: its drafts, tape searches and finds
-    const steps = el('ol', 'steps'); steps.appendChild(el('li', null, 'Tuning the dial')); box.appendChild(steps);
-    box.scrollIntoView({ block: 'end' });
-    const progressId = newProgressId(), seen = [];
-    const stop = follow(progressId, (line) => { seen.push(line); steps.appendChild(el('li', null, line)); box.scrollIntoView({ block: 'end' }); });
+  // ---------- the conversation so far ----------
+  function addToLog(question, reply, steps) {
+    $('empty').hidden = true;
+    log.appendChild(el('div', 'q', question));
+    const box = el('div', 'a'); log.appendChild(box);
+    const clips = el('div', 'clips');
+    for (const c of reply.clips || []) { const chip = el('span', 'clip', c.text); chip.title = c.source; clips.appendChild(chip); }
+    if (reply.clips?.length) box.appendChild(clips);
+    box.appendChild(el('div', 'meant', reply.intended));
+    if (reply.audio) {
+      const row = el('div', 'share');
+      const play = el('button', 'ghost', '▶ Play');
+      play.addEventListener('click', () => { unlock(); showMain(reply); say(`You: “${question}”`); playReply(reply); scrollTo({ top: 0, behavior: 'smooth' }); });
+      row.appendChild(play); box.appendChild(row);
+    }
+    if (steps?.length) {
+      const made = el('details', 'made'); made.appendChild(el('summary', null, `How Remy made this (${steps.length} steps)`));
+      const ol = el('ol', 'steps'); for (const l of steps) ol.appendChild(el('li', null, l)); made.appendChild(ol); box.appendChild(made);
+    }
+  }
+  let historyLoaded = false;
+  async function loadHistory() {
+    if (!sid || historyLoaded) return;
+    historyLoaded = true;
     try {
-      const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, session_id: sid, progress_id: progressId }) });
-      const data = await r.json();
-      stop(); box.classList.remove('working');
-      if (r.status === 401) { refreshMe(); }
-      if (!r.ok) throw new Error(data.error || r.statusText);
-      sid = data.session_id; store.set(sid); showReply(box, data); showMemory();
-      if (seen.length) {
-        const made = el('details', 'made'); made.appendChild(el('summary', null, `How Remy made this (${seen.length} steps)`));
-        const ol = el('ol', 'steps'); for (const l of seen) ol.appendChild(el('li', null, l)); made.appendChild(ol); box.appendChild(made);
-      }
-      try { if (data.audio) sessionStorage.setItem('remy-last-audio', data.audio); } catch {}
-    } catch (err) { stop(); box.classList.remove('working'); box.textContent = 'Static only: ' + err.message; box.classList.add('err'); }
-    $('b').disabled = false; $('q').focus(); box.scrollIntoView({ block: 'end' });
+      const r = await fetch('/api/history/' + sid); if (!r.ok) return;
+      const turns = await r.json(); if (!turns.length) return;
+      log.appendChild(el('div', 'divider', 'Last time'));
+      for (const t of turns) addToLog(t.question, { ...t, reply_id: null, timeline: null }, null);
+      log.appendChild(el('div', 'divider', 'Today'));
+      showMemory();
+    } catch {}
+  }
+  function showMemory() { $('memory').hidden = !sid; }
+  $('historyBtn').addEventListener('click', () => {
+    const h = $('history'); h.hidden = !h.hidden;
+    $('historyBtn').setAttribute('aria-expanded', String(!h.hidden));
+    if (!h.hidden) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('forget').addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (!sid || !confirm('Delete your conversation with Remy from the server?')) return;
+    try { await fetch('/api/history/' + sid, { method: 'DELETE' }); } catch {}
+    sid = null; store.set(null); log.replaceChildren(); $('empty').hidden = false; showMemory();
   });
 
   async function refreshLearning() {
@@ -233,88 +438,34 @@
     } catch {}
   }
   refreshLearning(); setInterval(refreshLearning, 30000);
-  // Voice input: record in the browser, transcribe with Whisper on the Sprite, then ask.
-  (() => {
-    const mic = $('mic');
-    if (!navigator.mediaDevices || !window.MediaRecorder) return;
-    mic.hidden = false;
-    let rec = null, timer = null;
-    const note = (t) => { const n = el('div', 'note', t); log.appendChild(n); n.scrollIntoView({ block: 'end' }); };
-    mic.addEventListener('click', async () => {
-      if (rec && rec.state === 'recording') { rec.stop(); return; }
-      let stream;
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-      catch { note("Remy can't hear you: microphone access was blocked."); return; }
-      const chunks = [];
-      rec = new MediaRecorder(stream);
-      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      rec.onstop = async () => {
-        clearTimeout(timer);
-        stream.getTracks().forEach(t => t.stop());
-        mic.classList.remove('rec'); mic.disabled = true;
-        const q = $('q'); const hint = q.placeholder; q.placeholder = 'Remy is listening back…';
-        try {
-          const r = await fetch('/api/transcribe', { method: 'POST', body: new Blob(chunks, { type: rec.mimeType }) });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || r.statusText);
-          if (!d.text) { note("Remy didn't catch that. Try again, a little closer to the mic."); return; }
-          q.value = d.text; $('f').requestSubmit();
-        } catch (err) { note('Static only: ' + err.message); }
-        finally { mic.disabled = false; q.placeholder = hint; }
-      };
-      rec.start(); mic.classList.add('rec');
-      timer = setTimeout(() => rec.state === 'recording' && rec.stop(), 15000);
-    });
-  })();
 
-  $('forget').addEventListener('click', (e) => { e.preventDefault(); forgetMe(); });
-  // Sign-in: asking spends Claude credits, so it needs an invite code.
+  // ---------- sign-in: asking spends Claude credits, so it needs an invite code ----------
   let me = { signed_in: false };
+  function showWho() {
+    const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
+    if (!me.signed_in) return;
+    who.append(`${me.label} · battery ${Math.round((1 - me.budget_used) * 100)}% · `);
+    const out = el('a', null, 'Sign out'); out.href = '#'; who.append(out);
+    out.addEventListener('click', async (e) => { e.preventDefault(); await fetch('/api/signout', { method: 'POST' }); location.reload(); });
+  }
+  async function refreshBattery() { try { me = await (await fetch('/api/me')).json(); showWho(); } catch {} }
   async function refreshMe() {
     try { me = await (await fetch('/api/me')).json(); } catch { me = { signed_in: false }; }
-    $('signin').hidden = me.signed_in; $('f').hidden = !me.signed_in;
-    window.remyRobot?.reload();
-    const who = $('who'); who.hidden = !me.signed_in; who.textContent = '';
-    if (me.signed_in) {
-      who.append(`Signed in (${me.label}). Today's battery: ${Math.round((1 - me.budget_used) * 100)}% left. `);
-      const out = el('a', null, 'Sign out'); out.href = '#'; who.append(out);
-      out.addEventListener('click', async (e) => { e.preventDefault(); await fetch('/api/signout', { method: 'POST' }); location.reload(); });
-      loadHistory(); showMemory();
-    } else { $('memory').hidden = true; }
+    $('signin').hidden = me.signed_in; $('gate').hidden = me.signed_in; $('talk').hidden = !me.signed_in;
+    showWho();
+    robotLoading = null; loadRobot();          // your own robot once signed in
+    if (me.signed_in) { loadHistory(); showMemory(); } else $('memory').hidden = true;
   }
   $('signin').addEventListener('submit', async (e) => {
     e.preventDefault(); $('sb').disabled = true;
     try {
       const r = await fetch('/api/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value }) });
       const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
-      $('code').value = ''; await refreshMe(); $('q').focus();
-    } catch (err) { log.appendChild(el('div', 'note', err.message)); }
+      $('code').value = ''; say(''); await refreshMe();
+    } catch (err) { say(err.message, true); }
     $('sb').disabled = false;
   });
   refreshMe();
-</script>
-<script type="module">
-  // The 3D robot (robot.js). Without WebGL, the simple face stays.
-  import { createRobot, webglAvailable } from '/robot.js';
-  const stage = document.getElementById('stage');
-  let robot = null, loading = null;
-  async function load() {
-    if (!webglAvailable()) return;
-    if (loading) return loading;
-    loading = (async () => {
-      try {
-        const spec = await (await fetch('/api/robot')).json();
-        robot?.dispose(); robot = await createRobot(stage, spec);
-        const hint = document.createElement('div'); hint.className = 'stage-hint'; hint.textContent = 'drag to turn me';
-        stage.append(hint); setTimeout(() => hint.remove(), 6000);
-        document.getElementById('face').hidden = true;
-      } catch (e) { console.error('robot', e); stage.replaceChildren(); }
-      loading = null;
-    })();
-    return loading;
-  }
-  window.remyRobot = { play: (a, tl, mood) => robot?.play(a, tl, mood), reload: load };
-  load();
 </script>
 </body>
 </html>
