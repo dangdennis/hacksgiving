@@ -26,28 +26,33 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). It's written in F# 
 
 ### Talking to Remy
 
-The main page (`wwwroot/index.html`) is voice-first: you see Remy, a caption, and one glowing orb.
+The main page (`wwwroot/index.html`) is voice-first, on one dark stage: Remy, the line it spoke, and one glowing orb.
 
-1. **Tap the orb.** The browser records your voice; Remy leans in, its fins perk forward, and its eyes and chest vents follow your loudness. The orb (a canvas of drifting coloured lobes) swells with your voice.
+1. **Tap the orb.** The browser records your voice; Remy leans in, its ears tilt forward, and its eyes and glowing parts follow your loudness. The orb (a canvas of drifting lobes in Remy's own colours) swells with your voice.
 2. **Tap it again when you're done** (it stops by itself after 15 seconds). Whisper transcribes the recording on the Sprite.
-3. **Remy thinks.** Its eyes sweep and every gear turns, and the live steps appear above the caption.
-4. **Remy speaks.** The reply plays by itself, the orb follows Remy's voice, and each clip chip lights up as it's spoken. Tap the orb to stop; "Play again" and "Share" sit under the caption.
+3. **Remy thinks.** Its eyes or dial needle sweep and every reel or gear turns, and the live steps appear above the line.
+4. **Remy speaks.** The reply plays by itself. The words Remy really said are set large in a serif face, and each clip lights up as it's spoken; under them is the meaning "in plain English". Tap the orb to stop; "Play again" and "Share" sit below.
 
-Every reply plays through one audio element, which the first tap unlocks with a moment of silence: browsers only start audio from a tap, and the reply arrives many seconds later. The keyboard button opens a text box, and the speech-bubble button opens the conversation so far, with "How Remy made this" for each reply. If the microphone is blocked or missing, the page falls back to typing.
+Every reply plays through one audio element, which the first tap unlocks with a moment of silence: browsers only start audio from a tap, and the reply arrives many seconds later. The keyboard button opens a text box, and the speech-bubble button opens the conversation so far, with "How Remy made this" for each reply. If the microphone is blocked or missing, the page falls back to typing. The page background matches the 3D scene's, so Remy stands in the page rather than in a panel.
 
 ### Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed: an armoured machine with hard edges, a wedge chest, shoulder plates, a visored helmet with slit eyes and a battle mask. Every part maps to something real (`GET /api/robot`, `src/Remy/Robot.fs`):
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in **two bodies** you switch between on the stage (the choice is kept in the browser, and the radio hosts and shared replies use it too):
 
-- **Gears behind the chest window:** one per recording your replies have drawn on, sized by how much speech came from it, each with a stable colour. While Remy speaks, the gear of the recording speaking spins and glows.
-- **Chest vents:** glow with the live loudness of the audio (or of your voice, while it listens).
-- **Shoulder plates, forearms, pistons, antenna, eyes:** follow the gestures between phrases (transform lifts the shoulder plates, turns the forearms and rotates the window frame; warble wobbles the antenna; glitch flickers the eyes; scan sweeps them; power-down dims them). The same plate-shift plays when the page loads and when Remy starts listening.
-- **Collar bolts:** words you wished for that Remy has since learned.
-- **Ear fins:** turn with the radio dial.
+- **Radio:** built from 1930s audio gear. A walnut cathedral-radio cabinet for a chest with a cloth-and-brass speaker, vacuum tubes on bakelite shoulders, a VU meter, chest knobs, a tuning dial for a visor with slit eyes on it, a carrying handle, and tape reels fanned behind the head on a brass rail.
+- **Scrap:** battle-worn. Mismatched salvaged plates that no longer sit straight, welded and bolted patches, exposed cables, hazard stripes, one arm stripped to its frame with a claw and a wire that sparks, a snapped ear fin, a bent antenna, and one salvaged lens eye, cracked, that flickers.
 
-**Ray-traced idle portrait:** on desktop, after about 3 seconds with no audio, listening or dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly. The window glass refracts the gears, the glowing eyes light the visor, and shadows soften, refining for up to 400 samples. Any click, drag or audio returns to real time.
+Wood grain, speaker cloth, dial scales, wear and hazard stripes are painted on canvases at load; there are no image files. Both bodies share one animation core, and every part maps to something real (`GET /api/robot`, `src/Remy/Robot.fs`):
 
-The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based (clear-coated metallic paint, dark armour, bare-metal trim, a black glass visor), lit by a studio environment with a cool rim light and bloom on the eyes and vents. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to a simple face.
+- **Tape reels (Radio) or gears behind the chest window (Scrap):** one per recording your replies have drawn on, sized by how much speech came from it, each with a stable colour. While Remy speaks, the one whose recording is speaking spins and glows.
+- **Tubes, VU needle and speaker light (Radio) or chest vents (Scrap):** follow the live loudness of the audio (or of your voice, while it listens).
+- **Shoulder plates, forearms, pistons, antenna, eyes:** follow the gestures between phrases (transform lifts the shoulders and turns the forearms; warble wobbles the antenna; glitch flickers the eyes; scan sweeps the eyes or the dial needle; power-down dims them). The same plate-shift plays when the page loads and when Remy starts listening.
+- **Bolts:** words you wished for that Remy has since learned.
+- **Ears and dial needle:** turn with the radio dial.
+
+**Ray-traced idle portrait:** on desktop, after about 3 seconds with no audio, listening or dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly: glass refracts, the glowing eyes light the visor, and shadows soften, refining for up to 400 samples. Any click, drag or audio returns to real time.
+
+The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based, lit by a studio environment with a cool rim light, a pool of light on the wall behind, and bloom on the eyes and glowing parts. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to a simple face.
 
 ### Remy's moods (TypeSafe AI)
 

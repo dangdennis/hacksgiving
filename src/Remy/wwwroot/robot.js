@@ -1,13 +1,20 @@
-// Remy's robots: a procedural 3D robot per account, drawn with three.js: an armoured
-// machine with hard edges, a visored helmet and moving plates.
+// Remy's robots: a procedural 3D robot per account, drawn with three.js, in two bodies
+// you can switch between (the choice is kept in this browser):
+//   radio: a machine built from 1930s audio gear. A walnut radio cabinet for a chest,
+//          tape reels fanned behind the head, vacuum tubes on the shoulders, a VU meter,
+//          and a tuning dial for a visor.
+//   scrap: a battle-worn machine of mismatched, salvaged plates, with exposed cables,
+//          one bare arm and a cracked eye that flickers.
 // Every part maps to something real (see src/Remy/Robot.fs):
-//   gears behind the chest window = recordings Remy has spoken from for you (size = how much)
-//   chest vents                   = the voice itself (glow with the live loudness)
-//   collar bolts                  = words you taught Remy
-//   shoulder plates, pistons, fins, eyes = Remy's sound gestures (transform, warble, glitch, scan...)
-// It also listens (leans in, eyes and vents follow your voice) and thinks (eyes sweep, gears turn).
-// Synced to the audio with the timeline from the splicer. When idle (desktop only),
-// it path-traces itself into a photoreal portrait (three-gpu-pathtracer, loaded lazily).
+//   tape reels / gears     = recordings Remy has spoken from for you (size = how much);
+//                            the one that is speaking spins and glows
+//   tubes, VU meter, vents = the voice itself (they follow the live loudness)
+//   bolts                  = words you taught Remy
+//   plates, pistons, eyes  = Remy's sound gestures (transform, warble, glitch, scan...)
+// Both bodies share one animation core: speaking (synced to the splicer's timeline),
+// listening (leans in, follows your voice) and thinking (eyes or needle sweep, wheels turn).
+// When idle (desktop only) it path-traces itself into a photoreal portrait
+// (three-gpu-pathtracer, loaded lazily).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -16,7 +23,14 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const STYLES = [{ key: 'radio', name: 'Radio' }, { key: 'scrap', name: 'Scrap' }];
+const STYLE_KEY = 'remy-style';
+export function getStyle() {
+  try { const s = localStorage.getItem(STYLE_KEY); if (STYLES.some(x => x.key === s)) return s; } catch {}
+  return 'radio';
+}
+export function setStyle(s) { try { localStorage.setItem(STYLE_KEY, s); } catch {} }
 
 // ---------- seeded randomness ----------
 function rng(seed) {
@@ -24,6 +38,89 @@ function rng(seed) {
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
+
+// ---------- textures, painted on a canvas (no image files) ----------
+function canvasTexture(size, draw, colour = true) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  if (colour) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+/** Wood grain: long streaks of lighter and darker brown. */
+function woodTexture(r, base, dark) {
+  return canvasTexture(512, (g, s) => {
+    g.fillStyle = base; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 260; i++) {
+      const y = r() * s, wob = 4 + r() * 10;
+      g.strokeStyle = r() < 0.6 ? dark : base; g.globalAlpha = 0.06 + r() * 0.2; g.lineWidth = 0.6 + r() * 2.4;
+      g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= s; x += 32) g.lineTo(x, y + Math.sin(x / 70 + i) * wob);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  });
+}
+/** Speaker cloth: a fine weave. */
+function clothTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#b89a62'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < s; i += 4) {
+      g.fillStyle = 'rgba(60,40,15,.35)'; g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1);
+      g.fillStyle = 'rgba(255,240,200,.18)'; g.fillRect(i + 2, 0, 1, s);
+    }
+  });
+}
+/** A lit scale with tick marks: the tuning dial and the VU meter's face. */
+function scaleTexture(kind) {
+  return canvasTexture(512, (g, s) => {
+    if (kind === 'dial') {
+      g.fillStyle = '#2a1403'; g.fillRect(0, 0, s, s);
+      g.fillStyle = '#ffb347';
+      for (let i = 0; i <= 40; i++) { const x = 16 + i * (s - 32) / 40, tall = i % 5 === 0; g.fillRect(x - 1, tall ? s * 0.25 : s * 0.4, tall ? 3 : 2, tall ? s * 0.5 : s * 0.2); }
+    } else {
+      g.fillStyle = '#efe2bf'; g.fillRect(0, 0, s, s);
+      g.lineWidth = 6; g.strokeStyle = '#2b2118'; g.beginPath(); g.arc(s / 2, s * 0.95, s * 0.62, Math.PI * 1.2, Math.PI * 1.62); g.stroke();
+      g.strokeStyle = '#c0261c'; g.beginPath(); g.arc(s / 2, s * 0.95, s * 0.62, Math.PI * 1.62, Math.PI * 1.8); g.stroke();
+      g.strokeStyle = '#2b2118'; g.lineWidth = 4;
+      for (let i = 0; i <= 10; i++) { const a = Math.PI * (1.2 + 0.06 * i); g.beginPath(); g.moveTo(s / 2 + Math.cos(a) * s * 0.62, s * 0.95 + Math.sin(a) * s * 0.62); g.lineTo(s / 2 + Math.cos(a) * s * 0.7, s * 0.95 + Math.sin(a) * s * 0.7); g.stroke(); }
+      g.fillStyle = '#2b2118'; g.font = `bold ${s * 0.11}px sans-serif`; g.textAlign = 'center'; g.fillText('VU', s / 2, s * 0.8);
+    }
+  });
+}
+/** Wear: scratches, chips and rust on a pale base (multiplied over a plate's colour). */
+function wornTexture(r) {
+  return canvasTexture(512, (g, s) => {
+    g.fillStyle = '#d9d9d9'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 26; i++) {                       // rust and grime patches, soft-edged
+      const x = r() * s, y = r() * s, rad = 20 + r() * 90;
+      const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+      const rust = r() < 0.6;
+      grad.addColorStop(0, rust ? 'rgba(120,62,26,.3)' : 'rgba(30,30,34,.22)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    for (let i = 0; i < 240; i++) {                      // scratches down to bare metal
+      const x = r() * s, y = r() * s, len = 8 + r() * 70, a = r() * Math.PI;
+      g.strokeStyle = r() < 0.6 ? 'rgba(255,255,255,.55)' : 'rgba(20,20,22,.45)'; g.lineWidth = 0.4 + r() * 1.1;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+    }
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(40,30,24,${r() * 0.35})`; g.fillRect(r() * s, r() * s, 1 + r() * 2, 1 + r() * 2); }   // chips
+    for (let i = 0; i < 26; i++) {                       // streaks running down from the top
+      const x = r() * s, grad = g.createLinearGradient(0, 0, 0, s * (0.3 + r() * 0.5));
+      grad.addColorStop(0, 'rgba(70,40,20,.3)'); grad.addColorStop(1, 'rgba(70,40,20,0)');
+      g.fillStyle = grad; g.fillRect(x, 0, 1 + r() * 4, s);
+    }
+  });
+}
+/** Yellow and black hazard stripes. */
+function hazardTexture() {
+  return canvasTexture(128, (g, s) => {
+    g.fillStyle = '#d9a514'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#17171a';
+    for (let i = -s; i < s * 2; i += 44) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 22, 0); g.lineTo(i + 22 - s, s); g.lineTo(i - s, s); g.fill(); }
+  });
+}
 
 // ---------- geometry helpers ----------
 function gearShape(radius, teeth) {
@@ -41,6 +138,16 @@ function gearShape(radius, teeth) {
   }
   return s;
 }
+/** A tape reel's flange: a disc with three windows. */
+function flangeShape(radius) {
+  const s = new THREE.Shape(); s.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  const hub = new THREE.Path(); hub.absarc(0, 0, radius * 0.1, 0, Math.PI * 2, true); s.holes.push(hub);
+  for (let k = 0; k < 3; k++) {
+    const a0 = (k / 3) * Math.PI * 2 + 0.25, a1 = a0 + Math.PI * 2 / 3 - 0.5, w = new THREE.Path();
+    w.absarc(0, 0, radius * 0.84, a0, a1, false); w.absarc(0, 0, radius * 0.4, a1, a0, true); w.closePath(); s.holes.push(w);
+  }
+  return s;
+}
 
 const MOODS = {
   curious: { eye: 0x7fe7ff, scaleY: 1.0, tilt: 0.18 },
@@ -52,9 +159,401 @@ const MOODS = {
   excited: { eye: 0xffffff, scaleY: 1.2, tilt: 0.0 },
 };
 
+// One audio graph for the page: an <audio> element can only ever be wired to one
+// AudioContext, and robots are rebuilt when you switch bodies or sign in.
+const audioGraph = { ctx: null, nodes: new WeakMap() };
+
+// Each body builds its meshes into `k.robot` and returns a rig: the standard moving
+// parts the animation core drives, plus `extra(s)` for anything of its own.
+//   head, eyes[] (userData.x = rest position), eyeMat, glowMat, light,
+//   arms[] { side, pauldron, upper, fore }, pistons[], antenna, knobs[],
+//   wheels: Map(recording id -> { mesh, mat, rad, spin, dir }), spinFrame?, sweepEyes, palette
+
+// ---------- body 1: built from radio parts ----------
+function buildRadio(k) {
+  const { r, add, plate, spec, robot } = k;
+  const hue = r();
+  const tone = pick(r, [['#5a3620', '#2c170b'], ['#6b2f1c', '#30120a'], ['#7a5a30', '#3d2a12']]);   // walnut, mahogany, oak
+  const woodMap = woodTexture(r, tone[0], tone[1]);
+  const wood = new THREE.MeshPhysicalMaterial({ map: woodMap, metalness: 0, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.25 });
+  const bakelite = new THREE.MeshPhysicalMaterial({ color: 0x1c1310, metalness: 0.1, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.24 });
+  const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(hue, 0.5, 0.3), metalness: 0.3, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
+  const cream = new THREE.MeshStandardMaterial({ map: scaleTexture('vu'), roughness: 0.6 });
+  const cloth = new THREE.MeshStandardMaterial({ map: clothTexture(), roughness: 0.95 });
+  cloth.map.repeat.set(5, 5);
+  const alu = new THREE.MeshStandardMaterial({ color: 0xa9aeb6, metalness: 0.9, roughness: 0.48 });
+  const tapeMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, metalness: 0.3, roughness: 0.5 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.03, ior: 1.45, transparent: true });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(MOODS.curious.eye), emissiveIntensity: 0, side: THREE.DoubleSide });
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(0xffa040), emissiveIntensity: 2 });
+  const dialMat = new THREE.MeshStandardMaterial({ color: 0x120a02, emissive: 0xffffff, emissiveMap: scaleTexture('dial'), emissiveIntensity: 1.3 });
+  const red = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3a2a, emissiveIntensity: 2.2 });
+
+  // plinth: a turned wooden base with a brass band and a lit ring
+  add(new THREE.CylinderGeometry(1.1, 1.2, 0.1, 48), wood).position.y = 0.05;
+  const band = add(new THREE.TorusGeometry(1.12, 0.018, 8, 64), brass); band.rotation.x = Math.PI / 2; band.position.y = 0.09;
+  const ring = add(new THREE.TorusGeometry(0.96, 0.012, 8, 64), glowMat, robot, false); ring.rotation.x = Math.PI / 2; ring.position.y = 0.105;
+
+  // pelvis and waist
+  plate(0.72, 0.28, 0.5, bakelite, robot, [0, 0.25, 0]);
+  plate(0.3, 0.3, 0.14, enamel, robot, [0, 0.25, 0.26], [-0.15, 0, 0]);
+  for (const side of [-1, 1]) plate(0.3, 0.36, 0.5, enamel, robot, [side * 0.45, 0.27, 0], [0, 0, side * 0.28]);
+  [0.47, 0.585, 0.7].forEach((y, i) => plate(0.6 - i * 0.03, 0.1, 0.42 - i * 0.02, i === 1 ? brass : bakelite, robot, [0, y, 0]));
+  for (const side of [-1, 1]) { const strut = add(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), brass); strut.position.set(side * 0.36, 0.58, 0.05); strut.rotation.z = side * -0.22; }
+
+  // chest: a cathedral radio cabinet, arched on top
+  const cw = 1.5, hs = 0.5, ha = 0.42, D = 0.7, y0 = 0.76, front = D / 2 + 0.035;
+  const outline = new THREE.Shape();
+  outline.moveTo(-cw / 2, 0); outline.lineTo(cw / 2, 0); outline.lineTo(cw / 2, hs); outline.absellipse(0, hs, cw / 2, ha, 0, Math.PI, false, 0); outline.closePath();
+  const cabinet = new THREE.ExtrudeGeometry(outline, { depth: D, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.035, bevelSegments: 3, curveSegments: 24 });
+  cabinet.translate(0, 0, -D / 2);
+  add(cabinet, wood).position.y = y0;
+  // a brass arch around the face
+  const arch = add(new THREE.TorusGeometry(1, 0.016, 8, 48, Math.PI), brass); arch.scale.set((cw / 2 - 0.07), ha - 0.06, 1); arch.position.set(0, y0 + hs, front);
+  // the speaker: cloth behind brass fretwork
+  const gy = y0 + 0.57, gr = 0.26;
+  add(new THREE.CircleGeometry(gr, 48), cloth, robot, false).position.set(0, gy, front - 0.012);
+  add(new THREE.TorusGeometry(gr + 0.015, 0.028, 12, 48), brass).position.set(0, gy, front);
+  for (const x of [-0.16, -0.08, 0, 0.08, 0.16]) plate(0.018, Math.sqrt(gr * gr - x * x) * 2, 0.02, brass, robot, [x, gy, front]);
+  plate(gr * 2, 0.018, 0.02, brass, robot, [0, gy, front]);
+  const speakerGlow = new THREE.PointLight(0xffb070, 0.25, 1.6); speakerGlow.position.set(0, gy, front + 0.25); robot.add(speakerGlow);
+  // the VU meter and two knobs under it
+  const vu = new THREE.Group(); vu.position.set(-0.3, y0 + 0.14, front); robot.add(vu);
+  plate(0.5, 0.25, 0.03, bakelite, vu);
+  const face = add(new THREE.PlaneGeometry(0.44, 0.19), cream, vu, false); face.position.z = 0.018;
+  const needle = new THREE.Group(); needle.position.set(0, -0.085, 0.024); vu.add(needle);
+  plate(0.008, 0.17, 0.004, red, needle, [0, 0.085, 0]);
+  const chestKnobs = [0.26, 0.52].map(x => { const kn = add(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 14), bakelite); kn.rotation.x = Math.PI / 2; kn.position.set(x, y0 + 0.14, front + 0.03); plate(0.012, 0.004, 0.06, brass, kn, [0, 0.037, -0.02]); return kn; });
+  // taught-word bolts: brass nuts along the bottom of the cabinet
+  (spec.taught || []).slice(0, 8).forEach((word, i) => {
+    const nut = add(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5 + i * 0.07) % 1, 0.6, 0.55), metalness: 0.9, roughness: 0.25 }));
+    nut.rotation.x = Math.PI / 2; nut.position.set(-0.62 + i * 0.09, y0 + 0.33, front);
+  });
+
+  // shoulders: bakelite blocks carrying vacuum tubes that glow with the voice
+  const shoulderY = y0 + 0.5, filaments = [];
+  const arms = [-1, 1].map(side => {
+    const shoulder = new THREE.Group(); shoulder.position.set(side * (cw / 2 + 0.08), shoulderY, 0); robot.add(shoulder);
+    const joint = add(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 20), brass, shoulder); joint.rotation.z = Math.PI / 2;
+    const pauldron = new THREE.Group(); pauldron.position.set(side * 0.16, 0.08, 0); shoulder.add(pauldron);
+    plate(0.44, 0.26, 0.62, bakelite, pauldron, [0, 0, 0], [0, 0, side * -0.14]);
+    plate(0.46, 0.05, 0.64, enamel, pauldron, [side * -0.01, 0.15, 0], [0, 0, side * -0.14]);
+    for (const z of [-0.16, 0.16]) {
+      const tube = new THREE.Group(); tube.position.set(side * 0.02, 0.17, z + 0.06); tube.rotation.z = side * -0.14; tube.scale.setScalar(1.45); pauldron.add(tube);
+      add(new THREE.CylinderGeometry(0.075, 0.085, 0.06, 16), brass, tube).position.y = 0.03;
+      add(new THREE.CapsuleGeometry(0.065, 0.2, 8, 16), glass, tube, false).position.y = 0.22;
+      const fil = add(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff8a3a, emissiveIntensity: 0 }), tube, false); fil.position.y = 0.2;
+      add(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 12), alu, tube, false).position.y = 0.31;
+      filaments.push(fil.material);
+    }
+    const upper = new THREE.Group(); upper.position.set(side * 0.16, -0.12, 0); shoulder.add(upper);
+    plate(0.2, 0.4, 0.24, bakelite, upper, [0, -0.2, 0]);
+    const elbow = add(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 16), brass, upper); elbow.rotation.z = Math.PI / 2; elbow.position.y = -0.44;
+    const fore = new THREE.Group(); fore.position.y = -0.44; upper.add(fore);
+    plate(0.27, 0.44, 0.32, wood, fore, [0, -0.26, 0.02]);
+    plate(0.08, 0.36, 0.34, enamel, fore, [side * 0.15, -0.24, 0.02]);
+    plate(0.21, 0.17, 0.25, bakelite, fore, [0, -0.58, 0.03]);
+    plate(0.23, 0.05, 0.27, brass, fore, [0, -0.5, 0.03]);
+    return { side, pauldron, upper, fore };
+  });
+
+  // neck + pistons
+  const neckY = y0 + hs + ha;
+  add(new THREE.CylinderGeometry(0.13, 0.17, 0.22, 12), bakelite).position.y = neckY + 0.05;
+  const pistons = [-1, 1].map(side => {
+    const outer = add(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 12), bakelite); outer.position.set(side * 0.22, neckY + 0.03, -0.08);
+    const rod = add(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10), brass); rod.position.set(side * 0.22, neckY + 0.12, -0.08); rod.userData.y = neckY + 0.12; return rod;
+  });
+
+  // head: a bakelite set with a tuning dial for a visor, slit eyes on the dial, a brass grille mask and a carrying handle
+  const head = new THREE.Group(); head.position.y = neckY + 0.15; head.scale.setScalar(1.3); robot.add(head);
+  const headW = 0.66, headH = 0.52, headD = 0.58, hz = headD / 2;
+  const shell = add(new RoundedBoxGeometry(headW, headH, headD, 4, 0.09), bakelite, head); shell.position.y = headH / 2;
+  const eyeY = headH * 0.63;
+  const dial = add(new THREE.PlaneGeometry(headW * 0.84, 0.15), dialMat, head, false); dial.position.set(0, eyeY, hz + 0.006);
+  plate(headW * 0.9, 0.022, 0.03, brass, head, [0, eyeY + 0.088, hz + 0.008]);
+  plate(headW * 0.9, 0.022, 0.03, brass, head, [0, eyeY - 0.088, hz + 0.008]);
+  plate(headW * 0.98, 0.07, 0.14, bakelite, head, [0, eyeY + 0.13, hz + 0.02], [0.3, 0, 0]);       // brow
+  const dialNeedle = plate(0.012, 0.15, 0.008, red, head, [0, eyeY, hz + 0.014]);
+  const eyeOutline = new THREE.Shape();
+  [[-0.075, 0.002], [0.075, 0.034], [0.075, -0.018], [-0.075, -0.03]].forEach(([x, y], i) => i ? eyeOutline.lineTo(x, y) : eyeOutline.moveTo(x, y));
+  const eyeGeo = new THREE.ShapeGeometry(eyeOutline);
+  const eyes = [-1, 1].map(side => { const e = add(eyeGeo, eyeMat, head, false); e.position.set(side * headW * 0.2, eyeY, hz + 0.02); e.scale.x = side; e.userData.x = side * headW * 0.2; return e; });
+  plate(headW * 0.46, headH * 0.26, 0.05, brass, head, [0, headH * 0.22, hz]);                       // grille mask
+  for (const k2 of [0, 1, 2, 3]) plate(headW * 0.38, 0.012, 0.02, bakelite, head, [0, headH * 0.13 + k2 * 0.034, hz + 0.022]);
+  const handle = add(new THREE.TorusGeometry(0.2, 0.022, 10, 32, Math.PI), brass, head); handle.position.set(0, headH - 0.01, 0);
+  // ear knobs (they turn with the radio dial) and a telescopic antenna
+  const knobs = [-1, 1].map(side => {
+    const kn = new THREE.Group(); kn.position.set(side * (headW / 2 + 0.035), headH * 0.5, 0); head.add(kn);
+    const body = add(new THREE.CylinderGeometry(0.13, 0.15, 0.09, 14), bakelite, kn); body.rotation.z = Math.PI / 2;
+    const cap = add(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 20), brass, kn); cap.rotation.z = Math.PI / 2;
+    plate(0.1, 0.02, 0.02, brass, kn, [0, 0.11, 0]);
+    return kn;
+  });
+  const antenna = new THREE.Group(); antenna.position.set(headW * 0.36, headH - 0.02, -headD * 0.3); antenna.rotation.z = -0.2; antenna.userData.z = -0.2; head.add(antenna);
+  add(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 8), alu, antenna).position.y = 0.13;
+  add(new THREE.CylinderGeometry(0.009, 0.009, 0.26, 8), alu, antenna).position.y = 0.38;
+  add(new THREE.SphereGeometry(0.028, 16, 12), glowMat, antenna, false).position.y = 0.52;
+
+  // the recordings: tape reels fanned out behind the head on a brass rail
+  const rackY = y0 + 0.86, rackZ = -0.42, rackR = 1.2;
+  const rail = add(new THREE.TorusGeometry(rackR, 0.022, 8, 48, Math.PI * 0.86), brass); rail.position.set(0, rackY, rackZ - 0.05); rail.rotation.z = Math.PI * 0.07;
+  for (const side of [-1, 1]) { const post = add(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 10), brass); post.position.set(side * 0.72, y0 + 0.9, rackZ - 0.05); post.rotation.z = side * -0.75; }
+  const wheels = new Map();
+  const list = (spec.gears || []).slice(0, 8), n = list.length;
+  // biggest in the middle, then alternating outwards
+  const order = list.map((_, i) => i).sort((a, b) => list[b].weight - list[a].weight);
+  const slots = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1) / 2) - Math.abs(b - (n - 1) / 2));
+  order.forEach((gi, j) => {
+    const g = list[gi], slot = slots[j];
+    const a = n === 1 ? Math.PI / 2 : Math.PI * (0.1 + 0.8 * (1 - slot / (n - 1)));
+    const maxR = n <= 1 ? 0.34 : Math.min(0.34, rackR * Math.PI * 0.8 / (n - 1) * 0.56);
+    const rad = Math.min(maxR, maxR * (0.72 + 0.5 * Math.sqrt(Math.max(0.01, g.weight))));
+    const reel = new THREE.Group(); reel.position.set(Math.cos(a) * rackR, rackY + Math.sin(a) * rackR, rackZ + (slot % 2) * 0.05); robot.add(reel);
+    const flange = new THREE.ExtrudeGeometry(flangeShape(rad), { depth: 0.01, bevelEnabled: false, curveSegments: 20 });
+    add(flange, alu, reel).position.z = 0.03;
+    add(flange, alu, reel).position.z = -0.04;
+    const pack = add(new THREE.CylinderGeometry(rad * (0.5 + 0.38 * Math.min(1, g.weight * 3)), rad * (0.5 + 0.38 * Math.min(1, g.weight * 3)), 0.06, 32), tapeMat, reel); pack.rotation.x = Math.PI / 2;
+    const color = new THREE.Color().setHSL(g.hue / 360, 0.75, 0.5);
+    const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.4, roughness: 0.4, emissive: color, emissiveIntensity: 0 });
+    const hub = add(new THREE.CylinderGeometry(rad * 0.32, rad * 0.32, 0.09, 24), mat, reel); hub.rotation.x = Math.PI / 2;
+    for (let s = 0; s < 3; s++) plate(rad * 0.12, rad * 0.5, 0.095, alu, reel, [Math.cos(s * 2.094) * rad * 0.2, Math.sin(s * 2.094) * rad * 0.2, 0], [0, 0, s * 2.094 - Math.PI / 2]);
+    wheels.set(g.source, { mesh: reel, mat, rad: rad * 1.6, spin: 0, dir: j % 2 ? -1 : 1 });
+  });
+
+  return {
+    head, eyes, eyeMat, glowMat, light: speakerGlow, arms, pistons, antenna, knobs, wheels, sweepEyes: false, headW,
+    palette: [[255, 170, 70], [255, 110, 50], [255, 224, 170], enamel.color.clone().offsetHSL(0, 0.2, 0.25).toArray().map(v => Math.round(v * 255)), [150, 80, 40]],
+    extra(s) {
+      // tubes warm up and follow the voice; the VU needle swings; the dial needle hunts while thinking
+      filaments.forEach((m, i) => { m.emissiveIntensity = s.power * (0.9 + s.voice * 3.5 + (s.thinking ? 0.5 + 0.4 * Math.sin(s.T * 5 + i) : 0) + 0.08 * Math.sin(s.T * 13 + i * 2)); });
+      const swing = s.thinking ? 0.3 + 0.2 * Math.sin(s.T * 6) : s.voice;
+      needle.rotation.z += ((0.75 - Math.min(1, swing * 1.25) * 1.5) - needle.rotation.z) * 0.3;
+      const want = s.thinking ? Math.sin(s.T * 2.2) * 0.24 : s.g === 'scan' || s.g === 'tune' ? Math.sin(s.p * Math.PI * 2) * 0.24 : s.station != null ? ((s.station - 98) / 10) * 0.24 : Math.sin(s.T * 0.25) * 0.2;
+      dialNeedle.position.x += (want - dialNeedle.position.x) * 0.2;
+      dialMat.emissiveIntensity = (1.1 + s.voice * 1.2) * s.power;
+      chestKnobs.forEach((kn, i) => { kn.rotation.y = s.shift * 2.5 * (i ? -1 : 1) + dialNeedle.position.x * 3; });
+    },
+  };
+}
+
+// ---------- body 2: battle-worn scrap ----------
+function buildScrap(k) {
+  const { r, add, plate, spec, robot } = k;
+  const hue = r();
+  const worn = wornTexture(r);
+  const paintOf = (h, s, l) => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(h, s, l), map: worn, metalness: 0.55, roughness: 0.62 });
+  const paint = paintOf(hue, 0.55, 0.36);                       // what's left of the original colour
+  const faded = paintOf((hue + 0.42) % 1, 0.2, 0.36);          // plates from another machine
+  const primer = paintOf(0.08, 0.06, 0.45);
+  const rusty = new THREE.MeshStandardMaterial({ color: 0x74452a, map: worn, metalness: 0.7, roughness: 0.8 });
+  const armour = new THREE.MeshStandardMaterial({ color: 0x3a3d44, map: worn, metalness: 0.8, roughness: 0.55 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xaab0b8, map: worn, metalness: 1, roughness: 0.45 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85, metalness: 0.1 });
+  const hazard = new THREE.MeshStandardMaterial({ map: hazardTexture(), metalness: 0.4, roughness: 0.7 });
+  const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x05070b, metalness: 0.2, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.12, transmission: 1, thickness: 0.04, ior: 1.45, transparent: true });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(MOODS.curious.eye), emissiveIntensity: 0, side: THREE.DoubleSide });
+  const brokenEye = eyeMat.clone();
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(0xff7a3d), emissiveIntensity: 2 });
+  const sparkMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xbfe6ff, emissiveIntensity: 0 });
+  const some = () => pick(r, [paint, paint, paint, faded, primer, rusty]);
+  const tilt = () => (r() - 0.5) * 0.09;
+  // a plate that doesn't quite sit straight any more
+  const scrap = (x, y, z, mat, parent, at, rot = [0, 0, 0]) => plate(x, y, z, mat, parent, at, [rot[0] + tilt(), rot[1] + tilt(), rot[2] + tilt()]);
+  const bolt = (parent, x, y, z) => { const b = add(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 6), trim, parent); b.rotation.x = Math.PI / 2; b.position.set(x, y, z); };
+  const cable = (pts, radius = 0.022, parent = robot) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, radius, 6), rubber, parent);
+
+  // plinth
+  add(new THREE.CylinderGeometry(1.12, 1.22, 0.1, 6), armour).position.y = 0.05;
+  const ring = add(new THREE.TorusGeometry(0.98, 0.012, 8, 6, Math.PI * 1.7), glowMat, robot, false); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6; ring.position.y = 0.105;
+
+  // pelvis and waist
+  plate(0.72, 0.28, 0.5, armour, robot, [0, 0.25, 0]);
+  scrap(0.3, 0.3, 0.14, some(), robot, [0, 0.25, 0.26], [-0.15, 0, 0]);
+  scrap(0.3, 0.36, 0.5, some(), robot, [-0.45, 0.27, 0], [0, 0, -0.28]);
+  scrap(0.3, 0.3, 0.5, some(), robot, [0.45, 0.29, 0], [0, 0, 0.34]);
+  [0.47, 0.585, 0.7].forEach((y, i) => plate(0.6 - i * 0.03, 0.1, 0.42 - i * 0.02, i === 1 ? trim : armour, robot, [0, y, 0]));
+  for (const side of [-1, 1]) { const strut = add(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), trim); strut.position.set(side * 0.36, 0.58, 0.05); strut.rotation.z = side * -0.22; }
+  cable([[0.2, 0.42, 0.24], [0.3, 0.6, 0.3], [0.22, 0.82, 0.38]]);
+  cable([[-0.26, 0.4, 0.2], [-0.4, 0.62, 0.22], [-0.3, 0.84, 0.3]], 0.016);
+
+  // chest: a wedge with a six-sided window onto the gears, patched and re-patched
+  const tw = 1.5 + r() * 0.3, bw = 0.8, H = 0.95, D = 0.7, y0 = 0.76, winY = 0.5, winR = 0.32;
+  const outline = new THREE.Shape();
+  [[-bw / 2, 0], [bw / 2, 0], [tw / 2, H * 0.5], [tw / 2, H - 0.14], [tw / 2 - 0.16, H], [-(tw / 2 - 0.16), H], [-tw / 2, H - 0.14], [-tw / 2, H * 0.5]]
+    .forEach(([x, y], i) => i ? outline.lineTo(x, y) : outline.moveTo(x, y));
+  outline.closePath();
+  const hex = new THREE.Path();
+  for (let i = 0; i < 6; i++) { const a = -i * Math.PI / 3, x = Math.cos(a) * winR, y = winY + Math.sin(a) * winR; i ? hex.lineTo(x, y) : hex.moveTo(x, y); }
+  hex.closePath(); outline.holes.push(hex);
+  const chestGeo = new THREE.ExtrudeGeometry(outline, { depth: D, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
+  chestGeo.translate(0, 0, -D / 2);
+  add(chestGeo, paint).position.y = y0;
+  const front = D / 2 + 0.03;
+  const chamber = new THREE.Group(); chamber.position.set(0, y0 + winY, 0); robot.add(chamber);
+  add(new THREE.CylinderGeometry(winR + 0.05, winR + 0.05, 0.04, 6), rubber, chamber, false).rotation.x = Math.PI / 2;
+  const chamberLight = new THREE.PointLight(0xffb070, 0.25, 1.6); chamberLight.position.z = 0.3; chamber.add(chamberLight);
+  const pane = add(new THREE.CylinderGeometry(winR + 0.01, winR + 0.01, 0.015, 6), glass, chamber, false); pane.rotation.set(Math.PI / 2, Math.PI / 6, 0); pane.position.z = front - 0.02;
+  const winFrame = add(new THREE.TorusGeometry(winR + 0.03, 0.035, 8, 6), trim, chamber); winFrame.position.z = front;
+  // welded patches, each with its bolts
+  for (const [px, py, pw, ph, rot, mat] of [[-tw * 0.3, 0.3, 0.3, 0.2, 0.3, rusty], [tw * 0.27, 0.42, 0.24, 0.26, -0.15, primer], [0.1, 0.86, 0.34, 0.1, 0.05, faded]]) {
+    const patch = new THREE.Group(); patch.position.set(px, y0 + py, front); patch.rotation.z = rot; robot.add(patch);
+    plate(pw, ph, 0.03, mat, patch);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) bolt(patch, sx * (pw / 2 - 0.03), sy * (ph / 2 - 0.03), 0.02);
+  }
+  // chest vents: the voice. One slat is dead
+  const vents = [];
+  for (const side of [-1, 1]) {
+    const vx = side * (tw / 2 - 0.24), vy = y0 + H * 0.74;
+    plate(0.26, 0.2, 0.03, rubber, robot, [vx, vy, front - 0.02], [0, 0, side * -0.22]);
+    for (let i = 0; i < 3; i++) {
+      const dead = side < 0 && i === 0;
+      const v = plate(0.2, 0.024, 0.02, dead ? rubber : glowMat, robot, [vx + side * i * 0.012, vy + (i - 1) * 0.058, front], [0, 0, side * -0.22 + (dead ? 0.12 : 0)]);
+      if (!dead) vents.push(v);
+    }
+  }
+  scrap(0.2, 0.3, 0.06, armour, robot, [-0.27, y0 + 0.13, front - 0.01], [0, 0, -0.42]);
+  scrap(0.2, 0.3, 0.06, rusty, robot, [0.27, y0 + 0.13, front - 0.01], [0, 0, 0.42]);
+  plate(tw - 0.5, 0.1, D * 0.8, armour, robot, [0, y0 + H + 0.03, -0.02]);
+  // taught-word bolts: hex nuts along the collar
+  (spec.taught || []).slice(0, 8).forEach((word, i) => {
+    const nut = add(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5 + i * 0.07) % 1, 0.6, 0.55), metalness: 0.9, roughness: 0.3 }));
+    nut.rotation.x = Math.PI / 2; nut.position.set((i - 3.5) * 0.11, y0 + H - 0.07, front);
+  });
+
+  // shoulders and arms: the right one armoured, the left stripped to its frame
+  const shoulderY = y0 + H - 0.2;
+  const spark = add(new THREE.SphereGeometry(0.03, 8, 6), sparkMat, robot, false);
+  const arms = [-1, 1].map(side => {
+    const shoulder = new THREE.Group(); shoulder.position.set(side * (tw / 2 + 0.06), shoulderY, 0); robot.add(shoulder);
+    const joint = add(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 20), trim, shoulder); joint.rotation.z = Math.PI / 2;
+    const pauldron = new THREE.Group(); pauldron.position.set(side * 0.16, 0.08, 0); shoulder.add(pauldron);
+    const upper = new THREE.Group(); upper.position.set(side * 0.16, -0.12, 0); shoulder.add(upper);
+    const fore = new THREE.Group(); fore.position.y = -0.44; upper.add(fore);
+    const elbow = add(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 16), trim, upper); elbow.rotation.z = Math.PI / 2; elbow.position.y = -0.44;
+    if (side > 0) {
+      scrap(0.48, 0.34, 0.7, paint, pauldron, [0, 0, 0], [0, 0, -0.2]);
+      scrap(0.54, 0.06, 0.76, armour, pauldron, [-0.02, 0.19, 0], [0, 0, -0.2]);
+      scrap(0.06, 0.26, 0.5, trim, pauldron, [0.24, -0.04, 0], [0, 0, -0.2]);
+      for (const z of [-0.24, 0, 0.24]) { const b = add(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6), trim, pauldron); b.position.set(0.05, 0.225, z); }
+      plate(0.2, 0.4, 0.24, armour, upper, [0, -0.2, 0]);
+      plate(0.28, 0.44, 0.33, hazard, fore, [0, -0.26, 0.02]);
+      scrap(0.08, 0.36, 0.34, armour, fore, [0.15, -0.24, 0.02]);
+      plate(0.21, 0.17, 0.25, rubber, fore, [0, -0.58, 0.03]);
+      plate(0.23, 0.05, 0.27, trim, fore, [0, -0.5, 0.03]);
+    } else {
+      // the plate is long gone: a bent scrap of it, a bare frame, cables, a three-pronged claw
+      scrap(0.3, 0.05, 0.4, rusty, pauldron, [0.02, 0.1, 0.02], [0.1, 0, 0.5]);
+      for (const z of [-0.07, 0.07]) { const s = add(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 8), trim, upper); s.position.set(0, -0.22, z); }
+      for (const z of [-0.08, 0.08]) { const s = add(new THREE.CylinderGeometry(0.026, 0.026, 0.44, 8), trim, fore); s.position.set(0, -0.24, z); }
+      plate(0.1, 0.08, 0.26, armour, fore, [0, -0.2, 0]);
+      cable([[0.02, -0.02, 0.1], [-0.1, -0.2, 0.16], [0.02, -0.42, 0.13]], 0.018, upper);
+      cable([[0, -0.04, 0.12], [0.07, -0.22, 0.16], [0, -0.44, 0.1]], 0.014, fore);
+      plate(0.2, 0.08, 0.22, armour, fore, [0, -0.48, 0.02]);
+      for (const a of [0, 2.094, 4.188]) { const c = plate(0.035, 0.2, 0.05, trim, fore, [Math.cos(a) * 0.07, -0.6, 0.02 + Math.sin(a) * 0.07], [Math.sin(a) * 0.25, 0, -Math.cos(a) * 0.25]); c.userData.a = a; }
+    }
+    return { side, pauldron, upper, fore };
+  });
+  spark.position.set(-(tw / 2 + 0.16), shoulderY + 0.06, 0.12);
+
+  // neck + pistons, and cables up into the head
+  const neckY = y0 + H + 0.08;
+  add(new THREE.CylinderGeometry(0.13, 0.17, 0.2, 12), rubber).position.y = neckY + 0.06;
+  const pistons = [-1, 1].map(side => {
+    const outer = add(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 12), armour); outer.position.set(side * 0.24, neckY + 0.06, -0.08);
+    const rod = add(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10), trim); rod.position.set(side * 0.24, neckY + 0.16, -0.08); rod.userData.y = neckY + 0.16; return rod;
+  });
+  cable([[0.3, neckY - 0.02, -0.2], [0.34, neckY + 0.2, -0.26], [0.2, neckY + 0.42, -0.3]], 0.024);
+  cable([[-0.34, neckY - 0.02, -0.16], [-0.42, neckY + 0.16, -0.2], [-0.24, neckY + 0.36, -0.28]], 0.018);
+
+  // head: a dented helmet. One slit eye, one salvaged lens that flickers; one cheek guard missing
+  const head = new THREE.Group(); head.position.y = neckY + 0.14; head.scale.setScalar(1.32); robot.add(head);
+  const headW = 0.6 + r() * 0.08, headH = 0.54, headD = 0.6, hz = headD / 2;
+  plate(headW, headH, headD, paint, head, [0, headH / 2, 0]);
+  plate(headW * 0.8, headH * 0.7, 0.06, armour, head, [0, headH * 0.42, hz]);
+  const eyeY = headH * 0.63;
+  plate(headW * 0.86, 0.13, 0.05, visorMat, head, [0, eyeY, hz + 0.035]);
+  scrap(headW * 0.98, 0.08, 0.16, paint, head, [0, eyeY + 0.1, hz + 0.03], [0.3, 0, 0.03]);       // brow, knocked askew
+  plate(headW * 0.5, headH * 0.32, 0.1, armour, head, [0, headH * 0.25, hz + 0.02]);                  // mask
+  plate(0.03, headH * 0.3, 0.04, trim, head, [0, headH * 0.25, hz + 0.075]);
+  for (const side of [-1, 1]) for (const i of [0, 1, 2]) plate(0.07, 0.012, 0.02, rubber, head, [side * 0.07, headH * 0.17 + i * 0.035, hz + 0.072]);
+  plate(headW * 0.34, 0.1, 0.16, paint, head, [0, 0.045, hz - 0.01]);
+  scrap(0.1, headH * 0.5, 0.18, faded, head, [headW * 0.43, headH * 0.26, hz - 0.03], [0, 0, -0.14]);  // the one cheek guard left
+  scrap(0.09, 0.18, headD * 0.9, paint, head, [0.02, headH + 0.04, -0.03], [-0.12, 0, 0.16]);         // crest, bent
+  const patch = new THREE.Group(); patch.position.set(-headW * 0.22, headH * 0.92, hz + 0.01); patch.rotation.z = 0.2; head.add(patch);
+  plate(0.2, 0.12, 0.03, rusty, patch); for (const sx of [-1, 1]) for (const sy of [-1, 1]) bolt(patch, sx * 0.075, sy * 0.035, 0.02);
+  const eyeOutline = new THREE.Shape();
+  [[-0.075, 0.002], [0.075, 0.034], [0.075, -0.018], [-0.075, -0.03]].forEach(([x, y], i) => i ? eyeOutline.lineTo(x, y) : eyeOutline.moveTo(x, y));
+  const slit = add(new THREE.ShapeGeometry(eyeOutline), eyeMat, head, false); slit.position.set(headW * 0.21, eyeY, hz + 0.062); slit.userData.x = headW * 0.21;
+  const lens = new THREE.Group(); lens.position.set(-headW * 0.2, eyeY, hz + 0.062); lens.userData.x = -headW * 0.2; head.add(lens);
+  add(new THREE.TorusGeometry(0.062, 0.016, 8, 20), trim, lens);
+  add(new THREE.CircleGeometry(0.05, 20), brokenEye, lens, false);
+  for (const a of [0.5, 2.2, 3.9]) plate(0.1, 0.006, 0.004, rubber, lens, [Math.cos(a) * 0.012, Math.sin(a) * 0.012, 0.004], [0, 0, a]);   // cracks
+  const eyes = [lens, slit];
+  // ear fins (they turn with the radio dial), one snapped short; a bent antenna
+  const knobs = [-1, 1].map(side => {
+    const kn = new THREE.Group(); kn.position.set(side * (headW / 2 + 0.03), headH * 0.5, -0.02); head.add(kn);
+    const hub = add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 16), trim, kn); hub.rotation.z = Math.PI / 2;
+    const len = side < 0 ? 0.26 : 0.52;
+    scrap(0.045, len, 0.2, armour, kn, [side * 0.03, len / 2 - 0.06, -0.02], [0, 0, side * -0.1]);
+    if (side > 0) plate(0.05, 0.1, 0.21, paint, kn, [0.052, 0.43, -0.02], [0, 0, -0.1]);
+    return kn;
+  });
+  const antenna = new THREE.Group(); antenna.position.set(0.04, 0.46, -0.06); knobs[1].add(antenna);
+  add(new THREE.CylinderGeometry(0.008, 0.012, 0.16, 8), trim, antenna).position.y = 0.08;
+  const bent = new THREE.Group(); bent.position.y = 0.16; bent.rotation.z = -0.7; antenna.add(bent);
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 8), trim, bent).position.y = 0.08;
+  add(new THREE.SphereGeometry(0.03, 16, 12), glowMat, bent, false).position.y = 0.17;
+
+  // the recordings: gears behind the chest window, a few teeth short
+  const gearGroup = new THREE.Group(); gearGroup.position.z = 0.2; chamber.add(gearGroup);
+  const wheels = new Map(), placed = [];
+  (spec.gears || []).slice(0, 8).forEach((g, i) => {
+    const rad = Math.min(winR * 0.55, 0.075 + 0.2 * Math.sqrt(Math.max(0.01, g.weight)));
+    const geo = new THREE.ExtrudeGeometry(gearShape(rad, Math.max(8, Math.round(rad * 70))), { depth: 0.04, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2, curveSegments: 6 });
+    geo.center();
+    const color = new THREE.Color().setHSL(g.hue / 360, 0.7, 0.42);
+    const mat = new THREE.MeshStandardMaterial({ color, map: worn, metalness: 0.85, roughness: 0.5, emissive: color, emissiveIntensity: 0 });
+    const m = add(geo, mat, gearGroup);
+    let pos = [0, 0, 0];
+    if (i > 0) {
+      for (let tries = 0; tries < 80; tries++) {
+        const a = r() * Math.PI * 2, d = (0.35 + 0.65 * r()) * winR;
+        const cand = [Math.cos(a) * d, Math.sin(a) * d, (i % 3) * 0.035];
+        pos = cand;
+        if (placed.every(p => Math.hypot(p.x - cand[0], p.y - cand[1]) > (p.r + rad) * 0.8) && Math.hypot(cand[0], cand[1]) + rad * 0.5 < winR) break;
+      }
+    }
+    m.position.set(...pos); placed.push({ x: pos[0], y: pos[1], r: rad });
+    wheels.set(g.source, { mesh: m, mat, rad, spin: 0, dir: i % 2 ? -1 : 1 });
+  });
+
+  let flickerUntil = 0, nextFlicker = 2 + r() * 3, sparkUntil = 0, nextSpark = 3 + r() * 4;
+  return {
+    head, eyes, eyeMat, glowMat, light: chamberLight, arms, pistons, antenna, knobs, wheels, spinFrame: winFrame, sweepEyes: true, headW,
+    palette: [[255, 122, 61], paint.color.clone().offsetHSL(0, 0.2, 0.2).toArray().map(v => Math.round(v * 255)), [127, 231, 255], [190, 110, 60], [120, 130, 150]],
+    extra(s) {
+      vents.forEach((v, i) => { v.scale.x = 1 + s.voice * (0.25 + 0.1 * (i % 3)); });
+      // the salvaged eye copies the good one, but dimmer, and cuts out now and then
+      if (s.T > nextFlicker) { flickerUntil = s.T + 0.12 + Math.random() * 0.3; nextFlicker = s.T + 2 + Math.random() * 6; }
+      brokenEye.emissive.copy(eyeMat.emissive).lerp(new THREE.Color(0xff5a2a), 0.35);
+      brokenEye.emissiveIntensity = eyeMat.emissiveIntensity * (s.T < flickerUntil ? (Math.random() < 0.5 ? 0.05 : 1.1) : 0.7);
+      // a loose wire at the bare shoulder sparks, more when the plates move
+      if (s.T > nextSpark || (s.shift > 0.5 && Math.random() < 0.08)) { sparkUntil = s.T + 0.07; nextSpark = s.T + 3 + Math.random() * 7; }
+      sparkMat.emissiveIntensity = s.T < sparkUntil ? 6 + Math.random() * 6 : 0;
+      spark.scale.setScalar(s.T < sparkUntil ? 0.6 + Math.random() : 0.01);
+    },
+  };
+}
+
+const BUILDERS = { radio: buildRadio, scrap: buildScrap };
+
 // ---------- the robot ----------
 export async function createRobot(container, spec, opts = {}) {
-  const r = rng(spec.seed || 1);
+  const style = BUILDERS[opts.style] ? opts.style : getStyle();
+  const r = rng((spec.seed || 1) ^ (style === 'scrap' ? 0x5c4a9 : 0));
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -65,21 +564,22 @@ export async function createRobot(container, spec, opts = {}) {
   renderer.domElement.style.display = 'block'; renderer.domElement.style.borderRadius = 'inherit';
 
   const scene = new THREE.Scene();
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#14161b';
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#101116';
   scene.background = new THREE.Color(bg);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.5;
 
   const camera = new THREE.PerspectiveCamera(30, w / h, 0.1, 50);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 1.5, 0); controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true;
+  const tall = style === 'radio';   // the reels rise above the head
+  controls.target.set(0, tall ? 1.72 : 1.58, 0); controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true;
   controls.minPolarAngle = Math.PI * 0.34; controls.maxPolarAngle = Math.PI * 0.56;
   controls.minAzimuthAngle = -0.9; controls.maxAzimuthAngle = 0.9;
   // stand far enough back that the shoulders fit a narrow (phone) stage
   function fitCamera(W, H) {
     const aspect = W / H, tan = Math.tan(THREE.MathUtils.degToRad(15));
-    const dist = Math.max(5.9, 3.25 / (2 * tan * aspect));
+    const dist = Math.max(tall ? 7.1 : 6.3, 3.45 / (2 * tan * aspect));
     const dir = camera.position.clone().sub(controls.target);
     if (dir.lengthSq() < 0.01) dir.set(0.16, 0.1, 1);
     camera.position.copy(controls.target).add(dir.normalize().multiplyScalar(dist));
@@ -87,28 +587,24 @@ export async function createRobot(container, spec, opts = {}) {
   }
   fitCamera(w, h);
 
-  // lights: warm key with soft shadows, strong cool rim for the edges of the armour
+  // lights: warm key with soft shadows, a strong cool rim and a warm kicker for the edges
   const key = new THREE.DirectionalLight(0xfff1e0, 1.45); key.position.set(3, 5, 4); key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 6; key.shadow.camera.near = 1; key.shadow.camera.far = 15;
-  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4, bottom: -1 });
+  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4.5, bottom: -1 });
   const rim = new THREE.DirectionalLight(0x8fd0ff, 2.4); rim.position.set(-4, 3, -3);
   const rim2 = new THREE.DirectionalLight(0xffa46b, 0.9); rim2.position.set(4, 2, -3);
   scene.add(key, rim, rim2, new THREE.AmbientLight(0xffffff, 0.12));
   const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.ShadowMaterial({ opacity: 0.3 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 
-  // materials: metallic paint, dark armour, bare-metal trim, black glass visor
-  const hue = r();
-  const paint = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(hue, 0.72, 0.36), metalness: 0.55, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.12 });
-  const armour = new THREE.MeshStandardMaterial({ color: 0x2b2f37, metalness: 0.85, roughness: 0.42 });
-  const trimKind = pick(r, ['steel', 'bronze', 'titanium']);
-  const trim = new THREE.MeshStandardMaterial({ color: { steel: 0xd3d8df, bronze: 0xb8924a, titanium: 0x8b95a3 }[trimKind], metalness: 1, roughness: trimKind === 'titanium' ? 0.34 : 0.2 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.8, metalness: 0.2 });
-  const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x05070b, metalness: 0.2, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.04, ior: 1.45, transparent: true });
-  const mood0 = MOODS.curious;
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(mood0.eye), emissiveIntensity: 0, side: THREE.DoubleSide });
-  const glowMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(0xff7a3d), emissiveIntensity: 2.0 });
+  // a soft pool of light on the wall behind, fading to the background colour at its edges
+  const glowTex = canvasTexture(256, (g, s) => {
+    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grad.addColorStop(0, '#8792aa'); grad.addColorStop(0.45, '#333947'); grad.addColorStop(1, bg);
+    g.fillStyle = bg; g.fillRect(0, 0, s, s); g.fillStyle = grad; g.fillRect(0, 0, s, s);
+  });
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(11, 8), new THREE.MeshBasicMaterial({ map: glowTex }));
+  wall.position.set(0, 1.9, -2.6); scene.add(wall);
 
   const robot = new THREE.Group(); scene.add(robot);
   const add = (geo, mat, parent = robot, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = shadow; parent.add(m); return m; };
@@ -117,145 +613,12 @@ export async function createRobot(container, spec, opts = {}) {
     const m = add(new RoundedBoxGeometry(x, y, z, 2, Math.min(0.03, x / 4, y / 4, z / 4)), mat, parent);
     m.position.set(...at); m.rotation.set(...rot); return m;
   };
+  const rig = BUILDERS[style]({ r, add, plate, spec, robot });
+  const { head, eyes, eyeMat, glowMat, arms, pistons, antenna, knobs, wheels } = rig;
+  for (const arm of arms) arm.restY = arm.pauldron.position.y;
+  const antennaRest = antenna.userData.z || 0;
 
-  // plinth: a six-sided base with a lit ring
-  add(new THREE.CylinderGeometry(1.12, 1.22, 0.1, 6), armour).position.y = 0.05;
-  const ring = add(new THREE.TorusGeometry(0.98, 0.012, 8, 6), glowMat, robot, false); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6; ring.position.y = 0.105;
-
-  // pelvis and a segmented waist with side struts
-  plate(0.72, 0.28, 0.5, armour, robot, [0, 0.25, 0]);
-  plate(0.3, 0.3, 0.14, paint, robot, [0, 0.25, 0.26], [-0.15, 0, 0]);
-  for (const side of [-1, 1]) plate(0.3, 0.36, 0.5, paint, robot, [side * 0.45, 0.27, 0], [0, 0, side * 0.28]);
-  [0.47, 0.585, 0.7].forEach((y, i) => plate(0.6 - i * 0.03, 0.1, 0.42 - i * 0.02, i === 1 ? trim : armour, robot, [0, y, 0]));
-  for (const side of [-1, 1]) { const strut = add(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), trim); strut.position.set(side * 0.36, 0.58, 0.05); strut.rotation.z = side * -0.22; }
-
-  // chest: a wedge, wide at the shoulders, with a six-sided window onto the gears
-  const tw = 1.5 + r() * 0.3, bw = 0.8, H = 0.95, D = 0.7, y0 = 0.76;
-  const winY = 0.5, winR = 0.32;
-  const outline = new THREE.Shape();
-  [[-bw / 2, 0], [bw / 2, 0], [tw / 2, H * 0.5], [tw / 2, H - 0.14], [tw / 2 - 0.16, H], [-(tw / 2 - 0.16), H], [-tw / 2, H - 0.14], [-tw / 2, H * 0.5]]
-    .forEach(([x, y], i) => i ? outline.lineTo(x, y) : outline.moveTo(x, y));
-  outline.closePath();
-  const hex = new THREE.Path();
-  for (let k = 0; k < 6; k++) { const a = -k * Math.PI / 3; const x = Math.cos(a) * winR, y = winY + Math.sin(a) * winR; k ? hex.lineTo(x, y) : hex.moveTo(x, y); }
-  hex.closePath(); outline.holes.push(hex);
-  const chestGeo = new THREE.ExtrudeGeometry(outline, { depth: D, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
-  chestGeo.translate(0, 0, -D / 2);
-  const chest = add(chestGeo, paint); chest.position.y = y0;
-  const front = D / 2 + 0.03;
-  // the chamber behind the window: dark back wall, the gears, a light, the glass and its frame
-  const chamber = new THREE.Group(); chamber.position.set(0, y0 + winY, 0); robot.add(chamber);
-  add(new THREE.CylinderGeometry(winR + 0.05, winR + 0.05, 0.04, 6), rubber, chamber, false).rotation.x = Math.PI / 2;
-  const chamberLight = new THREE.PointLight(0xffb070, 0.25, 1.6); chamberLight.position.z = 0.3; chamber.add(chamberLight);
-  const pane = add(new THREE.CylinderGeometry(winR + 0.01, winR + 0.01, 0.015, 6), glass, chamber, false); pane.rotation.set(Math.PI / 2, Math.PI / 6, 0); pane.position.z = front - 0.02;
-  const winFrame = add(new THREE.TorusGeometry(winR + 0.03, 0.035, 8, 6), trim, chamber); winFrame.position.z = front;
-  // chest vents: the voice. Three lit slats on each side, in a dark recess
-  const vents = [];
-  for (const side of [-1, 1]) {
-    const vx = side * (tw / 2 - 0.24), vy = y0 + H * 0.74;
-    plate(0.26, 0.2, 0.03, rubber, robot, [vx, vy, front - 0.02], [0, 0, side * -0.22]);
-    for (let k = 0; k < 3; k++) vents.push(plate(0.2, 0.024, 0.02, glowMat, robot, [vx + side * k * 0.012, vy + (k - 1) * 0.058, front], [0, 0, side * -0.22]));
-  }
-  // lower chest plates and collar
-  for (const side of [-1, 1]) plate(0.2, 0.3, 0.06, armour, robot, [side * 0.27, y0 + 0.13, front - 0.01], [0, 0, side * 0.42]);
-  plate(tw - 0.5, 0.1, D * 0.8, armour, robot, [0, y0 + H + 0.03, -0.02]);
-  // taught-word bolts: hex nuts along the collar
-  (spec.taught || []).slice(0, 8).forEach((word, i) => {
-    const nut = add(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5 + i * 0.07) % 1, 0.6, 0.55), metalness: 0.9, roughness: 0.25 }));
-    nut.rotation.x = Math.PI / 2; nut.position.set((i - 3.5) * 0.11, y0 + H - 0.07, front);
-  });
-
-  // shoulders and arms: plates that lift and turn when Remy transforms
-  const shoulderY = y0 + H - 0.2;
-  const arms = [-1, 1].map(side => {
-    const shoulder = new THREE.Group(); shoulder.position.set(side * (tw / 2 + 0.06), shoulderY, 0); robot.add(shoulder);
-    const joint = add(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 20), trim, shoulder); joint.rotation.z = Math.PI / 2;
-    const pauldron = new THREE.Group(); pauldron.position.set(side * 0.16, 0.08, 0); shoulder.add(pauldron);
-    plate(0.44, 0.32, 0.66, paint, pauldron, [0, 0, 0], [0, 0, side * -0.2]);
-    plate(0.5, 0.06, 0.72, armour, pauldron, [side * -0.02, 0.18, 0], [0, 0, side * -0.2]);
-    plate(0.06, 0.26, 0.5, trim, pauldron, [side * 0.22, -0.04, 0], [0, 0, side * -0.2]);
-    const upper = new THREE.Group(); upper.position.set(side * 0.16, -0.12, 0); shoulder.add(upper);
-    plate(0.2, 0.4, 0.24, armour, upper, [0, -0.2, 0]);
-    const elbow = add(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 16), trim, upper); elbow.rotation.z = Math.PI / 2; elbow.position.y = -0.44;
-    const fore = new THREE.Group(); fore.position.y = -0.44; upper.add(fore);
-    plate(0.27, 0.44, 0.32, paint, fore, [0, -0.26, 0.02]);
-    plate(0.08, 0.36, 0.34, armour, fore, [side * 0.15, -0.24, 0.02]);
-    plate(0.21, 0.17, 0.25, rubber, fore, [0, -0.58, 0.03]);
-    plate(0.23, 0.05, 0.27, trim, fore, [0, -0.5, 0.03]);
-    return { side, pauldron, upper, fore };
-  });
-
-  // neck + pistons
-  const neckY = y0 + H + 0.08;
-  add(new THREE.CylinderGeometry(0.13, 0.17, 0.2, 12), rubber).position.y = neckY + 0.06;
-  const pistons = [-1, 1].map(side => {
-    const outer = add(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 12), armour); outer.position.set(side * 0.24, neckY + 0.06, -0.08);
-    const rod = add(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.1 }));
-    rod.position.set(side * 0.24, neckY + 0.16, -0.08); return rod;
-  });
-
-  // head: a helmet with a brow, a narrow visor, slit eyes and a battle mask (pivot at the neck)
-  const head = new THREE.Group(); head.position.y = neckY + 0.14; head.scale.setScalar(1.32); robot.add(head);
-  const headW = 0.6 + r() * 0.08, headH = 0.54, headD = 0.6, hz = headD / 2;
-  plate(headW, headH, headD, paint, head, [0, headH / 2, 0]);
-  plate(headW * 0.8, headH * 0.7, 0.06, armour, head, [0, headH * 0.42, hz]);
-  const eyeY = headH * 0.63;
-  plate(headW * 0.86, 0.13, 0.05, visorMat, head, [0, eyeY, hz + 0.035]);
-  plate(headW * 0.98, 0.08, 0.16, paint, head, [0, eyeY + 0.1, hz + 0.03], [0.3, 0, 0]);          // brow
-  const mask = plate(headW * 0.5, headH * 0.32, 0.1, armour, head, [0, headH * 0.25, hz + 0.02]);       // mouth plate
-  plate(0.03, headH * 0.3, 0.04, trim, head, [0, headH * 0.25, hz + 0.075]);                          // centre ridge
-  for (const side of [-1, 1]) for (const k of [0, 1, 2]) plate(0.07, 0.012, 0.02, rubber, head, [side * 0.07, headH * 0.17 + k * 0.035, hz + 0.072]);   // breather slits
-  plate(headW * 0.34, 0.1, 0.16, paint, head, [0, 0.045, hz - 0.01]);                                  // chin
-  for (const side of [-1, 1]) plate(0.1, headH * 0.5, 0.18, paint, head, [side * headW * 0.43, headH * 0.26, hz - 0.03], [0, 0, side * -0.14]);
-  plate(0.09, 0.2, headD * 0.9, paint, head, [0, headH + 0.05, -0.03], [-0.12, 0, 0]);               // crest
-  for (const side of [-1, 1]) plate(0.2, 0.034, 0.03, trim, head, [side * 0.085, headH * 0.93, hz + 0.01], [0, 0, side * 0.5]);
-  // eyes: slanted slits, higher at the outer edge
-  const eyeOutline = new THREE.Shape();
-  [[-0.075, 0.002], [0.075, 0.034], [0.075, -0.018], [-0.075, -0.03]].forEach(([x, y], i) => i ? eyeOutline.lineTo(x, y) : eyeOutline.moveTo(x, y));
-  const eyeGeo = new THREE.ShapeGeometry(eyeOutline);
-  const eyes = [-1, 1].map(side => { const e = add(eyeGeo, eyeMat, head, false); e.position.set(side * headW * 0.21, eyeY, hz + 0.062); e.scale.x = side; return e; });
-  // ear fins (they turn with the radio dial) and an antenna on one of them
-  const knobs = [-1, 1].map(side => {
-    const k = new THREE.Group(); k.position.set(side * (headW / 2 + 0.03), headH * 0.5, -0.02); head.add(k);
-    const hub = add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 16), trim, k); hub.rotation.z = Math.PI / 2;
-    plate(0.045, 0.52, 0.2, armour, k, [side * 0.03, 0.2, -0.02], [0, 0, side * -0.1]);
-    plate(0.05, 0.1, 0.21, paint, k, [side * 0.052, 0.43, -0.02], [0, 0, side * -0.1]);
-    return k;
-  });
-  const antenna = new THREE.Group(); antenna.position.set(0.04, 0.46, -0.06); knobs[1].add(antenna);
-  add(new THREE.CylinderGeometry(0.008, 0.012, 0.3, 8), trim, antenna).position.y = 0.15;
-  const tip = add(new THREE.SphereGeometry(0.03, 16, 12), glowMat, antenna, false); tip.position.y = 0.31;
-
-  // the recording-gears, behind the chest window
-  const gearGroup = new THREE.Group(); gearGroup.position.z = 0.2; chamber.add(gearGroup);
-  const gears = new Map();
-  const list = (spec.gears || []).slice(0, 8);
-  const placed = [];
-  list.forEach((g, i) => {
-    const rad = Math.min(winR * 0.55, 0.075 + 0.2 * Math.sqrt(Math.max(0.01, g.weight)));
-    const teeth = Math.max(8, Math.round(rad * 70));
-    const geo = new THREE.ExtrudeGeometry(gearShape(rad, teeth), { depth: 0.04, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2, curveSegments: 6 });
-    geo.center();
-    const color = new THREE.Color().setHSL(g.hue / 360, 0.75, 0.45);
-    const mat = new THREE.MeshPhysicalMaterial({ color, metalness: 0.9, roughness: 0.35, emissive: color, emissiveIntensity: 0.0, clearcoat: 0.6 });
-    const m = add(geo, mat, gearGroup);
-    // pack the gears inside the window: biggest first near the centre, then around it
-    let pos = [0, 0, 0];
-    if (i > 0) {
-      for (let tries = 0; tries < 80; tries++) {
-        const a = r() * Math.PI * 2, d = (0.35 + 0.65 * r()) * winR;
-        const cand = [Math.cos(a) * d, Math.sin(a) * d, (i % 3) * 0.035];
-        const ok = placed.every(p => Math.hypot(p.x - cand[0], p.y - cand[1]) > (p.r + rad) * 0.8);
-        const inside = Math.hypot(cand[0], cand[1]) + rad * 0.5 < winR;
-        if (ok && inside) { pos = cand; break; }
-        if (tries === 79) pos = cand;
-      }
-    }
-    m.position.set(...pos); placed.push({ x: pos[0], y: pos[1], r: rad });
-    gears.set(g.source, { mesh: m, mat, color, rad, spin: 0, dir: i % 2 ? -1 : 1 });
-  });
-
-  // bloom for the eyes, lights and glowing gears
+  // bloom for the eyes, lights and glowing parts
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 1.0); composer.addPass(bloom);
@@ -263,12 +626,12 @@ export async function createRobot(container, spec, opts = {}) {
 
   // ---------- ray-traced idle portrait ----------
   // After a few seconds with no audio and no dragging, freeze the pose and let a
-  // GPU path tracer render the scene properly: the glass dome refracts the gears,
-  // the eyes light the visor, shadows soften. Any interaction returns to real time.
+  // GPU path tracer render the scene properly: glass refracts, the eyes light the
+  // visor, shadows soften. Any interaction returns to real time.
   const canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
   let tracer = null, tracing = false, lastActive = performance.now(), saved = null;
   const badge = document.createElement('div');
-  Object.assign(badge.style, { position: 'absolute', left: '12px', bottom: '10px', font: '12px ui-sans-serif, system-ui', color: 'var(--muted, #888)', pointerEvents: 'none', display: 'none' });
+  Object.assign(badge.style, { position: 'absolute', left: '14px', bottom: '10px', font: '12px ui-sans-serif, system-ui', color: '#8d93a0', pointerEvents: 'none', display: 'none', zIndex: 1 });
   container.style.position = container.style.position || 'relative'; container.append(badge);
   const activity = () => { lastActive = performance.now(); if (tracing) stopTracing(); };
   renderer.domElement.addEventListener('pointerdown', activity);
@@ -338,7 +701,7 @@ export async function createRobot(container, spec, opts = {}) {
     out = lvl;
     heard += ((listening && micLevel ? Math.min(1, micLevel()) : 0) - heard) * 0.3;
     lean += ((listening ? 1 : 0) - lean) * 0.08;
-    // a plate-shift: shoulders lift, forearms turn, the window frame rotates (boot-up, transform, starting to listen)
+    // a plate-shift: shoulders lift, forearms turn (boot-up, transform, starting to listen)
     const since = T - shiftAt;
     const shift = Math.max(since >= 0 && since < 0.9 ? Math.sin((since / 0.9) * Math.PI) : 0, g === 'transform' || g === 'bootup' ? Math.sin(p * Math.PI) : 0);
 
@@ -358,24 +721,23 @@ export async function createRobot(container, spec, opts = {}) {
     // shoulders and arms
     for (const arm of arms) {
       arm.pauldron.rotation.z = arm.side * -(shift * 0.4 + lean * 0.06);
-      arm.pauldron.position.y = 0.08 + shift * 0.07;
+      arm.pauldron.position.y = arm.restY + shift * 0.07;
       arm.upper.rotation.x = -lean * 0.12 - shift * 0.1;
       arm.fore.rotation.x = -shift * 0.6 - lean * 0.25 - (seg?.kind === 'speech' ? lvl * 0.08 : 0);
       arm.fore.rotation.y = arm.side * shift * 0.9;
     }
-    winFrame.rotation.z = shift * Math.PI / 3;
+    if (rig.spinFrame) rig.spinFrame.rotation.z = shift * Math.PI / 3;
 
     // pistons: transform and hydraulic push them out
     const push = Math.max(shift, g === 'hydraulic' ? Math.sin(p * Math.PI) : 0);
-    pistons.forEach((rod, i) => { rod.position.y = neckY + 0.16 + push * 0.1 + (i ? 0.01 : 0) * Math.sin(T * 9) * push; });
+    pistons.forEach((rod, i) => { rod.position.y = rod.userData.y + push * 0.1 + (i ? 0.01 : 0) * Math.sin(T * 9) * push; });
 
     // antenna: warble wobbles it, static flickers the tip
-    antenna.rotation.z = Math.sin(T * (g === 'warble' ? 22 : 1.6)) * (g === 'warble' ? 0.25 : 0.04);
-    // vents, tip and ring: the voice (or, while listening, yours)
-    const voiceLvl = listening ? heard : lvl;
-    glowMat.emissiveIntensity = g === 'static' ? 1 + Math.random() * 2.5 : thinking ? 1.2 + Math.sin(T * 4) * 0.6 : 1.3 + voiceLvl * 3.2;
-    vents.forEach((v, i) => { v.scale.x = 1 + voiceLvl * (0.25 + 0.1 * (i % 3)); });
-    chamberLight.intensity = 0.2 + voiceLvl * 1.2 + (thinking ? 0.3 + Math.sin(T * 3) * 0.2 : 0);
+    antenna.rotation.z = antennaRest + Math.sin(T * (g === 'warble' ? 22 : 1.6)) * (g === 'warble' ? 0.25 : 0.04);
+    // the glowing parts and the inner light: the voice (or, while listening, yours)
+    const voice = listening ? heard : lvl;
+    glowMat.emissiveIntensity = g === 'static' ? 1 + Math.random() * 2.5 : thinking ? 1.2 + Math.sin(T * 4) * 0.6 : 1.3 + voice * 3.2;
+    rig.light.intensity = 0.2 + voice * 1.2 + (thinking ? 0.3 + Math.sin(T * 3) * 0.2 : 0);
 
     // eyes: mood shape and colour, blinking, glitch flicker, scan sweep, power up/down
     if (g === 'tune' || g === 'bootup') power = Math.min(1, p * 1.2);
@@ -385,23 +747,25 @@ export async function createRobot(container, spec, opts = {}) {
     if (blinkAt < 0) { blink = 0.1; if (blinkAt < -0.12) blinkAt = 2.5 + Math.random() * 3.5; }
     eyeMat.emissive.setHex(listening ? 0xbdf3ff : thinking ? 0xffc46b : mood.eye);
     eyeMat.emissiveIntensity = (g === 'glitch' ? (Math.random() < 0.5 ? 0.3 : 3.4) : listening ? 2.4 + heard * 2 : 2.6) * power;
-    const sweep = g === 'scan' ? Math.sin(p * Math.PI * 2) * 0.05 : thinking ? Math.sin(T * 2.2) * 0.035 : 0;
+    const sweep = !rig.sweepEyes ? 0 : g === 'scan' ? Math.sin(p * Math.PI * 2) * 0.05 : thinking ? Math.sin(T * 2.2) * 0.035 : 0;
     eyes.forEach((e, i) => {
       e.scale.y = (listening ? 1.25 : mood.scaleY) * blink * (mood.odd && i ? 0.6 : 1) * (g === 'warble' ? 1 + Math.sin(T * 30) * 0.2 : 1);
-      e.position.x = (i ? 1 : -1) * headW * 0.21 + sweep;
+      e.position.x = e.userData.x + sweep;
     });
 
-    // gears: the speaking recording's gear spins and glows; while thinking they all turn
-    for (const [src, gear] of gears) {
+    // reels or gears: the speaking recording's wheel spins and glows; while thinking they all turn
+    for (const [src, wheel] of wheels) {
       const active = seg?.kind === 'speech' && seg.source === src;
       const target = active ? 5 + 6 * energy : thinking ? 2.2 : 0.25;
-      gear.spin += (target - gear.spin) * 0.08;
-      gear.mesh.rotation.z += gear.dir * gear.spin * dt * (0.12 / gear.rad);
-      gear.mat.emissiveIntensity += ((active ? 0.9 + lvl * 1.6 : 0) - gear.mat.emissiveIntensity) * 0.15;
+      wheel.spin += (target - wheel.spin) * 0.08;
+      wheel.mesh.rotation.z += wheel.dir * wheel.spin * dt * (0.12 / wheel.rad);
+      wheel.mat.emissiveIntensity += ((active ? 0.9 + lvl * 1.6 : 0) - wheel.mat.emissiveIntensity) * 0.15;
     }
 
-    // ear fins: perk forward to listen, twitch on a shift, follow the radio dial
-    knobs.forEach((k, i) => { k.rotation.x = (station != null ? (station - 88) * 0.35 * (i ? 1 : -1) : 0) + lean * 0.3 + shift * 0.35 * (i ? 1 : -1); });
+    // ears: perk forward to listen, twitch on a shift, follow the radio dial
+    knobs.forEach((kn, i) => { kn.rotation.x = (station != null ? (station - 88) * 0.35 * (i ? 1 : -1) : 0) + lean * 0.3 + shift * 0.35 * (i ? 1 : -1); });
+
+    rig.extra({ T, dt, g, p, seg, lvl, voice, heard, lean, shift, power, listening, thinking, station, energy });
 
     controls.update();
     composer.render();
@@ -415,8 +779,6 @@ export async function createRobot(container, spec, opts = {}) {
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
 
-  const elements = new WeakMap();
-  let actx = null;
   return {
     /** Play along with an <audio> element, following the splicer's timeline. */
     play(el, segs, m) {
@@ -424,27 +786,30 @@ export async function createRobot(container, spec, opts = {}) {
       audio = el; timeline = segs || []; thinking = false; listening = false;
       if (m && MOODS[m.mood]) { mood = MOODS[m.mood]; energy = m.energy ?? energy; }
       try {
-        actx = actx || new AudioContext();
-        let node = elements.get(el);
+        const actx = audioGraph.ctx = audioGraph.ctx || new AudioContext();
+        let node = audioGraph.nodes.get(el);
         if (!node) {
-          node = actx.createMediaElementSource(el);
-          analyser = actx.createAnalyser(); analyser.fftSize = 1024; buf = new Float32Array(analyser.fftSize);
-          node.connect(analyser).connect(actx.destination); elements.set(el, { node, analyser });
-        } else analyser = node.analyser;
+          const source = actx.createMediaElementSource(el);
+          const an = actx.createAnalyser(); an.fftSize = 1024;
+          source.connect(an).connect(actx.destination);
+          node = { an, buf: new Float32Array(an.fftSize) }; audioGraph.nodes.set(el, node);
+        }
+        analyser = node.an; buf = node.buf;
         if (actx.state === 'suspended') actx.resume();
       } catch { analyser = null; }   // no live loudness: the timeline still drives everything else
     },
     /** Call from a tap: lets audio play later without another tap (browsers require a gesture). */
-    unlock() { try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); } catch {} },
+    unlock() { try { audioGraph.ctx = audioGraph.ctx || new AudioContext(); if (audioGraph.ctx.state === 'suspended') audioGraph.ctx.resume(); } catch {} },
     /** Lean in and follow the visitor's voice; `getLevel` returns the microphone's loudness, 0-1. */
     setListening(on, getLevel) { activity(); if (on && !listening) shiftAt = clock.elapsedTime; listening = !!on; micLevel = on ? getLevel : null; if (on) thinking = false; },
-    /** Working on a reply: eyes sweep, gears turn. */
+    /** Working on a reply: eyes or needle sweep, wheels turn. */
     setThinking(on) { activity(); thinking = !!on; if (on) listening = false; },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
+    /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */
+    get style() { return style; }, get palette() { return rig.palette; },
     setMood(m) { if (MOODS[m?.mood]) { mood = MOODS[m.mood]; energy = m.energy ?? energy; } },
     setStation(f) { station = f; },
-    /** Scene, camera and the robot group, for the ray-traced portrait. */
     get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; },
     pause(on) { if (on) cancelAnimationFrame(raf); else raf = requestAnimationFrame(frame); },
     dispose() { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
