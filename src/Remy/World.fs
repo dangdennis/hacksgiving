@@ -268,7 +268,7 @@ let run (client: AnthropicClient) (lib: Library) (accountId: int64) (onUsage: Be
     | "remember" -> let n = str input "note" in Some(guarded "Making a note of that" (fun () -> Task.FromResult(remember accountId n)))
     | "about_library" ->
         Some(guarded "Looking through its own tapes" (fun () ->
-            lib.Sources |> Array.sortByDescending _.Words.Length
+            lib.Recordings |> Array.sortByDescending _.Words.Length
             |> Array.map (fun s -> $"- {s.Title} ({s.License}), {s.Words.Length} words")
             |> String.concat "\n" |> Task.FromResult))
     | _ -> None

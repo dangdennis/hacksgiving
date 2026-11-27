@@ -89,8 +89,8 @@ let compute (lib: Library) (proactive: obj) =
                    at = r.GetString 4
                    kind = r.GetString 5 |})
 
-    let hours = lib.Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
-    {| library = {| recordings = lib.Sources.Length; words = lib.WordCount; vocabulary = lib.VocabularySize; hours = Math.Round(hours, 1) |}
+    let hours = lib.Recordings |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
+    {| library = {| recordings = lib.Recordings.Length; words = lib.WordCount; vocabulary = lib.VocabularySize; hours = Math.Round(hours, 1) |}
        coverage = coverage
        missing_common = missingCommon
        effort = {| effort with window = window; total_replies = totalReplies |}

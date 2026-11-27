@@ -25,7 +25,8 @@ let private craftText = """2. Be quick: the listener is waiting, and every turn 
 4. Use phrases of two or more words. Single-word clips are hard to hear when cut out of speech, so reword until
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
-   works. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
+   works. A clip marked "pieced_together" is a word you built from parts of other words: it sounds rougher, so keep it
+   for a name or key word the answer really needs. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
 5. Finish with the JSON reply ("facts" is an empty string unless you were told otherwise). "clips" is the clip ids in playback order. "intended" is a caption for the spliced
    audio: what those clips together mean, in plain English, in {speaker}'s voice. It must match the audio: say only what
    the clips convey, with nothing added, even if you wanted to say more. Keep it about as long as the audio. Do not
@@ -125,6 +126,7 @@ let runTool (lib: Library) (wish: string list -> unit) (note: string -> unit) (n
                     let parts =
                         cover
                         |> List.map (function
+                            | Choice1Of2 c when c.IsPieced -> box {| phrase = c.Text; clip = c.Id; single_word = true; pieced_together = true |}
                             | Choice1Of2 c when c.IsSingleWord -> box {| phrase = c.Text; clip = c.Id; single_word = true |}
                             | Choice1Of2 c -> box {| phrase = c.Text; clip = c.Id |}
                             | Choice2Of2 w -> box {| missing = w |})

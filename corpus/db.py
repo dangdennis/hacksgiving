@@ -143,6 +143,21 @@ CREATE TABLE IF NOT EXISTS broadcasts (        -- Remy FM's news bulletins and s
   timeline  TEXT NOT NULL,                      -- JSON: what plays when, for the robots
   mp3       BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forged (             -- words built from pieces of other words (corpus/forge.py)
+  word      TEXT PRIMARY KEY,
+  plan      TEXT NOT NULL,                      -- JSON: [{"piece", "from"}]
+  exam      TEXT NOT NULL,                      -- JSON: what each listener heard
+  passed    INTEGER NOT NULL,                   -- 1 = accepted by the examination
+  tried     INTEGER NOT NULL DEFAULT 0,         -- candidates examined
+  by_jev    INTEGER NOT NULL DEFAULT 0,         -- 1 = TypeSafe AI ranked the pieces
+  human     INTEGER,                            -- a person's verdict on the review page: 1 good, 0 bad
+  at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS forge_eval (         -- reports from `forge.py eval`: is the examiner itself right?
+  id        INTEGER PRIMARY KEY,
+  at        TEXT NOT NULL DEFAULT (datetime('now')),
+  report    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS learned_words (
   word      TEXT NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,

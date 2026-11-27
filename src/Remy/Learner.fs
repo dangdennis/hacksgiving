@@ -178,7 +178,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
     let nudge = new SemaphoreSlim(0)
     let log (s: string) = printfn $"[learner] {s}"
 
-    let libraryHours () = getLib().Sources |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
+    let libraryHours () = getLib().Recordings |> Array.sumBy (fun s -> if s.Words.Length = 0 then 0.0 else s.Words[s.Words.Length - 1].End) |> fun t -> t / 3600.0
 
     let knows (w: string) = not (getLib().Find([| w |], 1).IsEmpty)
 
@@ -301,7 +301,7 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
            wanted = wishes.Wanted 8
            learned = wishes.RecentlyLearned 10
            vocabulary = getLib().VocabularySize
-           recordings = getLib().Sources.Length
+           recordings = getLib().Recordings.Length
            hours = Math.Round(libraryHours (), 1) |}
 
     /// Background loop: wake on new wishes or every minute (while the Sprite is

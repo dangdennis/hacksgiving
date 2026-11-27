@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remy's word forge</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#010203">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/remy.css">
+<style>
+  main { max-width:860px; margin:0 auto; padding:8px 16px 64px; }
+  h1 { margin:0 0 4px; } h2 { font-size:1.15rem; margin:30px 0 4px; }
+  .sub, .note { color:var(--muted); margin:0 0 12px; font-size:.92rem; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .tile .label { color:var(--muted); font-size:.85rem; }
+  .tile .value { font-size:1.7rem; font-weight:650; font-variant-numeric:tabular-nums; line-height:1.2; margin-top:2px; }
+  .tile .hint { color:var(--muted); font-size:.82rem; }
+  .word { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px; display:grid; grid-template-columns:auto 1fr auto; gap:6px 14px; align-items:center; }
+  .word.out { opacity:.62; }
+  .word .name { font:400 1.35rem/1.2 var(--display); }
+  .word .made { color:var(--muted); font-size:.9rem; }
+  .word .heard { grid-column:2 / 4; color:var(--muted); font-size:.85rem; }
+  .badge { font-size:.75rem; padding:2px 9px; border-radius:999px; border:1px solid var(--line); white-space:nowrap; }
+  .badge.ok { color:var(--accent2); border-color:var(--accent2); } .badge.no { color:#ff8787; border-color:#ff8787; }
+  button { font:inherit; cursor:pointer; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--fg); padding:6px 12px; }
+  button.play { width:44px; height:44px; padding:0; background:var(--accent); color:var(--on-accent); border:0; font-size:1rem; }
+  button[aria-pressed="true"] { border-color:var(--accent2); color:var(--accent2); }
+  button:disabled { opacity:.5; cursor:default; }
+  .votes { display:flex; gap:6px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 14px; }
+  ul.plain { margin:4px 0 0; padding-left:1.2em; color:var(--muted); font-size:.9rem; }
+  @media (max-width:560px) { .word { grid-template-columns:auto 1fr; } .votes { grid-column:1 / 3; } .word .heard { grid-column:1 / 3; } }
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
+<main>
+  <h1>The word forge</h1>
+  <p class="sub">When Remy has no recording of a word, it builds one from pieces of words it does have, and only keeps it if three listeners agree it says the word. Listen for yourself: your thumbs-down takes a word out of use.</p>
+
+  <div class="tiles" id="totals"></div>
+
+  <h2>Is the examiner itself right?</h2>
+  <p class="note">The examination is tested against what can be known for sure: real recorded words should pass, and impostors (a real recording of a similar word, such as "internal" posing as "internet") must fail.</p>
+  <div class="tiles" id="evaluation"></div>
+  <ul class="plain" id="evalNotes"></ul>
+  <p style="margin-top:10px"><button id="runEval">Run the test again</button> <span class="note" id="evalState"></span></p>
+
+  <h2>Words Remy has tried to build</h2>
+  <div class="filters" id="filters"></div>
+  <p class="note" id="working"></p>
+  <div id="words"></div>
+  <p class="note" id="none" hidden>Nothing yet. Ask Remy something that needs a word it doesn't have, such as a modern name.</p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function tile(label, value, hint) { const t = el('div', 'tile'); t.append(el('div', 'label', label), el('div', 'value', value), el('div', 'hint', hint || '')); return t; }
+  const pct = (x) => x == null ? '–' : Math.round(x * 100) + '%';
+  let filter = 'all', data = null;
+  const player = new Audio();
+
+  function render() {
+    const words = data.words, used = words.filter(w => w.passed && w.human !== false);
+    const voted = words.filter(w => w.human != null), agree = voted.filter(w => w.human === w.passed);
+    $('totals').replaceChildren(
+      tile('In use', used.length, 'accepted by the examination'),
+      tile('Rejected', words.filter(w => !w.passed).length, 'never spoken by Remy'),
+      tile('Your verdicts', voted.length, voted.length ? `the examination agreed on ${agree.length} of ${voted.length}` : 'none yet: listen and vote below'),
+      tile('Taken out by ear', words.filter(w => w.passed && w.human === false).length, 'accepted, then thumbs-down'));
+    const ev = data.evaluation?.report;
+    $('evaluation').replaceChildren(...(ev ? [
+      tile('Real words passed', pct(ev.real_words.pass_rate), `of ${ev.real_words.n} recorded words`),
+      tile('Impostors that fooled it', pct(ev.impostors.fooled_rate), `of ${ev.impostors.n} similar words`),
+      tile('Fooled one listener alone', pct(ev.impostors.fooled_alone), 'why three listeners are used'),
+      tile('Last tested', (data.evaluation.at || '').slice(0, 16), 'UTC')] : [tile('Not tested yet', '–', 'press the button below')]));
+    const notes = $('evalNotes'); notes.replaceChildren();
+    if (ev?.impostors.fooled.length) notes.append(el('li', null, 'Fooled by: ' + ev.impostors.fooled.map(f => `"${f.actually}" as "${f.target}"`).join(', ')));
+    if (ev?.real_words.failed.length) notes.append(el('li', null, 'Real words it turned away: ' + ev.real_words.failed.map(f => `"${f.word}" (heard "${f.heard}")`).join(', ')));
+    $('working').textContent = data.working.length ? 'Building now: ' + data.working.join(', ') : '';
+    const fs = $('filters'); fs.replaceChildren();
+    for (const [k, label] of [['all', 'All'], ['used', 'In use'], ['rejected', 'Rejected'], ['unheard', 'Not yet judged by you']]) {
+      const b = el('button', null, label); b.setAttribute('aria-pressed', String(filter === k)); b.onclick = () => { filter = k; render(); }; fs.append(b);
+    }
+    const shown = words.filter(w => filter === 'all' || (filter === 'used' && w.passed && w.human !== false) || (filter === 'rejected' && !w.passed) || (filter === 'unheard' && w.human == null));
+    $('none').hidden = words.length > 0;
+    $('words').replaceChildren(...shown.map(w => {
+      const row = el('div', 'word' + (w.passed && w.human !== false ? '' : ' out'));
+      const play = el('button', 'play', '▶'); play.setAttribute('aria-label', `Play ${w.word}`);
+      play.onclick = () => { player.src = w.audio + '?t=' + encodeURIComponent(w.at); player.play().catch(() => {}); };
+      const mid = el('div');
+      const name = el('div', 'name', w.word + ' ');
+      name.append(el('span', 'badge ' + (w.passed && w.human !== false ? 'ok' : 'no'), w.human === false ? 'taken out by ear' : w.passed ? 'in use' : 'rejected'));
+      mid.append(name, el('div', 'made', (w.plan || []).map(p => p.piece === p.from ? `“${p.from}”` : `“${p.piece}” from “${p.from}”`).join(' + ') + (w.by_jev ? ' · pieces chosen by TypeSafe AI' : '')));
+      const votes = el('div', 'votes');
+      for (const [good, label] of [[true, '👍 sounds right'], [false, '👎 wrong']]) {
+        const b = el('button', null, label); b.setAttribute('aria-pressed', String(w.human === good));
+        b.onclick = async () => {
+          const r = await fetch(`/api/forged/${w.word}/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ good }) });
+          if (r.status === 401) { alert('Sign in on the main page to vote.'); return; }
+          if (r.ok) { w.human = good; render(); }
+        };
+        votes.append(b);
+      }
+      const ex = w.exam || {};
+      const heard = el('div', 'heard', ex.alone == null ? 'No way to piece this word together.' :
+        `Heard alone: “${ex.alone || 'nothing'}”` + (ex.sentence ? ` · in a sentence: “${ex.sentence}”` : '') + (ex.base != null ? ` · second listener: “${ex.base || 'nothing'}”, letters “${ex.letters}”` : '') + ` · ${w.tried} tried`);
+      row.append(play, mid, votes, heard);
+      return row;
+    }));
+  }
+  async function load() { try { data = await (await fetch('/api/forged')).json(); render(); } catch {} }
+  $('runEval').onclick = async () => {
+    const r = await fetch('/api/forged/evaluate', { method: 'POST' });
+    $('evalState').textContent = r.status === 401 ? 'Sign in on the main page first.' : r.ok ? 'Running: it takes several minutes, then this page updates.' : 'Could not start it; try again later.';
+  };
+  load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

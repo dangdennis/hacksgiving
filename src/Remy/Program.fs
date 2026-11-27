@@ -21,6 +21,9 @@ type SignInIn = { code: string }
 type CallIn = { message: string; progress_id: string }
 
 [<CLIMutable>]
+type VoteIn = { good: bool }
+
+[<CLIMutable>]
 /// image: an optional JPEG data URL, the card for link previews (drawn in the sharer's browser).
 type ShareIn = { reply_id: string; include_question: bool; image: string }
 
@@ -44,8 +47,8 @@ let main args =
     let reload () =
         let fresh = Corpus.load rawDir
         Volatile.Write(&library, fresh)
-        printfn $"Reloaded library: {fresh.Sources.Length} recordings, {fresh.VocabularySize} distinct words, {fresh.PhraseCount} phrases."
-    printfn $"Loaded {currentLib().Sources.Length} recordings, {currentLib().WordCount} words, {currentLib().VocabularySize} distinct."
+        printfn $"Reloaded library: {fresh.Recordings.Length} recordings, {fresh.VocabularySize} distinct words, {fresh.PhraseCount} phrases."
+    printfn $"Loaded {currentLib().Recordings.Length} recordings, {currentLib().WordCount} words, {currentLib().VocabularySize} distinct."
 
     // On a Sprite, REMY_ANTHROPIC_BASE_URL points at the Sprites connector gateway,
     // which adds the API key itself; locally, ANTHROPIC_API_KEY is used.
@@ -85,6 +88,8 @@ let main args =
     let clipInfo (clips: Clip list) = clips |> List.map (fun c -> { Share.text = c.Text; Share.source = c.Source.Title })
 
     let learner = Learner.Learner(client, currentLib, reload, Learner.Wishlist())
+    // words no recording has are built from pieces of other words, in the background (Forge.fs)
+    let forger = Forge.Forger((fun w -> currentLib().Knows w), reload)
     let radio = Radio.Station(client, currentLib, rawDir, embedQuery, learner.Wish)
 
     let builder = WebApplication.CreateBuilder(args)
@@ -156,12 +161,21 @@ let main args =
         app.MapGet("/api/dev/sounds", Func<int, Threading.Tasks.Task<IResult>>(fun variant ->
             task { let! mp3 = Render.palette variant in return Results.File(mp3, "audio/mpeg") })) |> ignore
 
-    app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = currentLib().Sources.Length; words = currentLib().WordCount |})) |> ignore
+    app.MapGet("/healthz", Func<obj>(fun () -> {| ok = true; recordings = currentLib().Recordings.Length; words = currentLib().WordCount |})) |> ignore
     app.MapGet("/api/stats", Func<obj>(fun () -> box (Stats.compute (currentLib ()) (box (learner.ProactiveState()))))) |> ignore
     app.MapGet("/api/learning", Func<obj>(fun () -> box (learner.Status()))) |> ignore
 
+    // ---- the word forge: words built from pieces, and the review of them (Forge.fs) ----
+    app.MapGet("/api/forged", Func<obj>(fun () ->
+        box {| working = forger.Working; words = Forge.list ()
+               evaluation = (match Forge.latestEval () with Some e -> box e | None -> null) |})) |> ignore
+    app.MapGet("/api/forged/{word}/audio", Func<string, IResult>(fun word ->
+        match Forge.audioPath dataDir word with
+        | Some f -> Results.File(f, "audio/mpeg")
+        | None -> Results.NotFound())) |> ignore
+
     app.MapGet("/api/sources", Func<obj>(fun () ->
-        currentLib().Sources |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
+        currentLib().Recordings |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
 
     // ---- sign-in (invite codes) ----
     let needSignIn () = Results.Json({| error = "Sign in with your invite code first."; signin = true |}, statusCode = 401)
@@ -195,6 +209,18 @@ let main args =
                    budget_used = Math.Round(min 1.0 (Usage.spentTodayBy a.Id / max 0.0001 budget), 2) |}
         | None -> box {| signed_in = false |})) |> ignore
 
+    // a person's ear outranks the examiner: thumbs-down takes a pieced-together word out of use
+    app.MapPost("/api/forged/{word}/vote", Func<string, VoteIn, HttpContext, IResult>(fun word body ctx ->
+        match Auth.account ctx with
+        | None -> needSignIn ()
+        | Some _ ->
+            if Forge.vote rawDir word body.good then reload ()
+            Results.Ok {| word = word; good = body.good |})).RequireRateLimiting("say") |> ignore
+    app.MapPost("/api/forged/evaluate", Func<HttpContext, IResult>(fun ctx ->
+        match Auth.account ctx with
+        | None -> needSignIn ()
+        | Some _ -> forger.Evaluate(); Results.Accepted())).RequireRateLimiting("signin") |> ignore
+
     app.MapPost("/api/ask", Func<AskIn, HttpContext, Threading.Tasks.Task<IResult>>(fun body ctx ->
         task {
             match Auth.account ctx with
@@ -217,7 +243,7 @@ let main args =
                 try
                     let lib = currentLib ()
                     let clock = Diagnostics.Stopwatch.StartNew()
-                    let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws)
+                    let wish ws = (Robot.noteWishes acct.Id ws; learner.Wish ws; forger.Wish ws)
                     let progress = Progress.start acct.Id body.progress_id
                     // besides its tapes, Remy can look things up (World.fs): the web, weather, time, notes about you
                     let onUsage = Usage.record (Some acct.Id) "reply" Agent.model
@@ -295,7 +321,7 @@ let main args =
     // 88.1-103.9 MHz on odd decimals. Remy FM's own: your last reply at 104.9,
     // The Volta & Moth Hour at 106.3 and the news at 107.9 (Radio.fs).
     let stations () =
-        let srcs = currentLib().Sources |> Array.sortBy _.Id
+        let srcs = currentLib().Recordings |> Array.sortBy _.Id
         let n = max 1 srcs.Length
         // short names ("A Christmas Carol"); keep the chapter where several stations would share one
         let brief (t: string) = (t.Split([| ','; ':'; '(' |], 2)[0]).Trim()
@@ -364,7 +390,7 @@ let main args =
                 Progress.finish body.progress_id
         })).RequireRateLimiting("ask") |> ignore
     app.MapGet("/api/station/{id}", Func<string, IResult>(fun id ->
-        match currentLib().Sources |> Array.tryFind (fun s -> s.Id = id) with
+        match currentLib().Recordings |> Array.tryFind (fun s -> s.Id = id) with
         | Some s -> Results.File(path = Path.Combine(rawDir, s.Id + ".mp3"), contentType = "audio/mpeg", enableRangeProcessing = true)
         | None -> Results.NotFound())) |> ignore
     // Remy FM's default programme (before a visitor has asked anything): a spliced greeting

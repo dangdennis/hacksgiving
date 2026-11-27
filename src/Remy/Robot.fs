@@ -33,7 +33,7 @@ let private clipWords (clipId: string) =
     | _ -> None
 
 let private gear (lib: Library) (sourceId: string) (weight: float) =
-    match lib.Sources |> Array.tryFind (fun s -> s.Id = sourceId) with
+    match lib.Recordings |> Array.tryFind (fun s -> s.Id = sourceId) with
     | Some s -> Some {| source = s.Id; name = shortName s.Title; title = s.Title; hue = hue s.Id; weight = Math.Round(weight, 3) |}
     | None -> None
 
@@ -42,7 +42,7 @@ let private gears (lib: Library) (used: (string * float) list) =
     let total = used |> List.sumBy snd |> max 1.0
     let fromUse = used |> List.sortByDescending snd |> List.truncate 8 |> List.choose (fun (s, n) -> gear lib s (n / total))
     let fill =
-        lib.Sources |> Array.sortByDescending _.Words.Length
+        lib.Recordings |> Array.sortByDescending _.Words.Length
         |> Array.filter (fun s -> fromUse |> List.forall (fun g -> g.source <> s.Id))
         |> Array.truncate (max 0 (4 - fromUse.Length))
         |> Array.choose (fun s -> gear lib s.Id 0.05) |> List.ofArray

@@ -18,6 +18,7 @@
     <Compile Include="Render.fs" />
     <Compile Include="Agent.fs" />
     <Compile Include="Learner.fs" />
+    <Compile Include="Forge.fs" />
     <Compile Include="Stats.fs" />
     <Compile Include="Share.fs" />
     <Compile Include="Memory.fs" />

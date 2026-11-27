@@ -26,6 +26,8 @@ type Clip =
     member c.Confidence =
         c.Source.Words[c.First..c.Last] |> Array.averageBy (fun w -> w.Prob * (if w.Align >= 0.0 then w.Align else 0.5))
     member c.IsSingleWord = c.First = c.Last
+    /// A word Remy built from pieces of other words (corpus/forge.py), not a recording of the word itself.
+    member c.IsPieced = c.Source.Id.StartsWith "fw-"
     /// Silence (by timestamps) before and after the clip, capped at 0.2 s.
     member c.GapBefore = if c.First = 0 then 0.2 else min 0.2 (c.Start - c.Source.Words[c.First - 1].End)
     member c.GapAfter =
@@ -64,6 +66,8 @@ type Library(sources: Source[], phrases: Phrases) =
     let byId = sources |> Array.map (fun s -> s.Id, s) |> dict
 
     member _.Sources = sources
+    /// Real recordings only: not the one-word sources the word forge makes.
+    member _.Recordings = sources |> Array.filter (fun s -> not (s.Id.StartsWith "fw-"))
     member _.PhraseCount = phrases.Src.Length
 
     /// The recorded phrases closest in meaning to a query vector (cosine similarity;
@@ -154,7 +158,8 @@ type Library(sources: Source[], phrases: Phrases) =
                     match this.Find(toks[i .. i + len - 1], 1) with
                     | c :: _ ->
                         let rest, parts = best[i + len]
-                        yield clipCost len toks[i] + rest, Choice1Of2 c :: parts
+                        // a pieced-together word is rougher than a real one, but far better than nothing
+                        yield (if c.IsPieced then 6.0 else clipCost len toks[i]) + rest, Choice1Of2 c :: parts
                     | [] -> ()
                   let rest, parts = best[i + 1]
                   yield 20.0 + rest, Choice2Of2 toks[i] :: parts ]
@@ -230,6 +235,9 @@ let load (rawDir: string) =
                 |> Array.ofList
             if words.Length > 0 && File.Exists(Path.Combine(rawDir, id + ".mp3")) then
                 yield { Id = id; Title = title; License = license; Words = words; Energy = energy con rawDir id } |]
+    // a pieced-together word steps aside once Remy has a real recording of it
+    let realWords = HashSet<string>(seq { for s in sources do if not (s.Id.StartsWith "fw-") then for w in s.Words -> w.Norm })
+    let sources = sources |> Array.filter (fun s -> not (s.Id.StartsWith "fw-") || not (realWords.Contains s.Words[0].Norm))
     // meaning vectors for phrases (missing until corpus/embed.py has run)
     let index = sources |> Array.mapi (fun i s -> s.Id, i) |> dict
     let rows =
