@@ -44,6 +44,17 @@ Every question also carries a short context for Claude (the date and time, and t
 
 More is possible through Sprites connectors (Slack, Notion, Linear, GitHub and others), each of which needs connecting in your Sprites account first.
 
+### The word forge
+
+When Claude wants a word no recording has, Remy builds it from pieces of words it does have (`corpus/forge.py`, run in the background by `Forge.fs`), and uses it only if it passes an examination.
+
+- **Building.** "internet" becomes "inter" (from "internal") + "net" (from "sunbonnet"). The first piece must start a library word and the last must end one. The letters are located in the audio by the forced-alignment model, cut, levelled and cross-faded. Spelling is a poor guide to sound ("ers" in "hers" is not the "ers" in "brewers"), so TypeSafe AI's Jev rates every candidate piece by sound in one call (about 0.3 s), and the best-rated combinations are tried first, up to six.
+- **Examining.** Whisper small.en must hear the word on its own and write exactly the target. Then at least one more check must agree: Whisper hears it between two real phrases, or a second listener agrees (Whisper base.en, or the letters a wav2vec2 model hears are 70% the target's). The first candidate to pass becomes a one-word recording (`fw-<word>`); a word that fails stays unsaid and isn't retried for a week.
+- **Testing the examiner.** `forge.py eval` checks it against what can be known: real recorded words should pass, and impostors (a real recording of a similar word posing as the target) must fail. Latest run: 72.5% of 40 real words passed, and 2 of 40 impostors got through ("steal" as "steel", which sounds the same, and "presents" as "present"). Requiring all three checks let no impostor through but turned away about half of real words.
+- **Your ear.** `/words.html` lists every attempt with a play button, what each listener heard, and thumbs up or down. A thumbs-down removes the word at once, and the page counts how often the examination agreed with you.
+
+In a 38-word experiment, the spelling rule alone was heard correctly for 16 words, Jev-chosen pieces for 19, and trying several candidates and keeping the one Whisper hears best for 28. A forged word takes roughly 6 to 30 seconds, so it is ready for the next reply, not the current one. Claude is told a clip is pieced together, and the library prefers a real recording as soon as Remy learns one.
+
 ### Talking to Remy
 
 The main page (`wwwroot/index.html`) is voice-first, on one dark stage: Remy, the line it spoke, and one glowing orb.
