@@ -14,11 +14,13 @@ How a word is built
   best-rated combinations are tried first. Without Jev, spelling order is used.
 
 The examination (the same for every candidate)
-  Three independent listeners must agree it says the word:
-    alone      Whisper small.en hears the word on its own and writes exactly the target
+  Listeners must agree it says the word:
+    alone      Whisper small.en hears the word on its own and writes exactly the target (required)
     sentence   Whisper small.en hears it between two real phrases and still writes the target
     second     a different listener agrees: Whisper base.en writes the target, or the letters a
                wav2vec2 CTC model hears are at least 70% the target's
+  A candidate passes with "alone" plus at least one of the other two. (Requiring all three turned
+  away 60% of real recorded words in the first evaluation, while no impostor passed even "alone".)
   The first candidate to pass is kept; if none passes, the word stays unsaid (and is not retried
   for a week). `eval` checks the examiner against truth it can know: real recorded words must
   pass, and impostors (a real recording of a similar word, "internal" posing as "internet")
@@ -252,7 +254,7 @@ class Forge:
         alone = norm(self._hear(self.small, x))
         r = {"alone": alone, "alone_ok": alone == target}
         if not r["alone_ok"]:                      # the cheapest test fails most candidates: stop early
-            return {**r, "sentence_ok": False, "second_ok": False, "passed": False}
+            return {**r, "sentence_ok": False, "second_ok": False, "passed": False, "all_three": False}
         core = x[int(0.25 * SR) - 400: len(x) - int(0.25 * SR) + 400]
         gap = np.zeros(int(0.1 * SR), dtype=np.float32)
         sentence = self._hear(self.small, np.concatenate([self.left, gap, core, gap, self.right]))
@@ -262,7 +264,8 @@ class Forge:
         r["letters"] = self.letters_heard(x)
         r["letters_sim"] = round(sim(r["letters"], target), 2)
         r["second_ok"] = r["base"] == target or r["letters_sim"] >= 0.7
-        r["passed"] = bool(r["alone_ok"] and r["sentence_ok"] and r["second_ok"])
+        r["passed"] = bool(r["alone_ok"] and (r["sentence_ok"] or r["second_ok"]))
+        r["all_three"] = bool(r["alone_ok"] and r["sentence_ok"] and r["second_ok"])
         return r
 
     # ---------- forging ----------
@@ -375,10 +378,10 @@ def evaluate(n=40):
         return round(sum(1 for r in rows if r[key]) / max(1, len(rows)), 3)
     forged = con.execute("SELECT count(*), sum(passed), sum(human = 1), sum(human = 0), sum(passed = 1 AND human = 0) FROM forged").fetchone()
     report = {
-        "real_words": {"n": len(real_rows), "pass_rate": rate(real_rows, "passed"), "alone": rate(real_rows, "alone_ok"),
+        "real_words": {"n": len(real_rows), "pass_rate": rate(real_rows, "passed"), "all_three": rate(real_rows, "all_three"), "alone": rate(real_rows, "alone_ok"),
                        "sentence": rate(real_rows, "sentence_ok"), "second": rate(real_rows, "second_ok"),
                        "failed": [{"word": r["word"], "heard": r["alone"]} for r in real_rows if not r["passed"]][:12]},
-        "impostors": {"n": len(imp_rows), "fooled_rate": rate(imp_rows, "passed"), "fooled_alone": rate(imp_rows, "alone_ok"),
+        "impostors": {"n": len(imp_rows), "fooled_rate": rate(imp_rows, "passed"), "fooled_all_three": rate(imp_rows, "all_three"), "fooled_alone": rate(imp_rows, "alone_ok"),
                       "fooled": [{"target": r["target"], "actually": r["actually"]} for r in imp_rows if r["passed"]][:12]},
         "forged": {"tried": forged[0] or 0, "accepted": forged[1] or 0, "thumbs_up": forged[2] or 0, "thumbs_down": forged[3] or 0,
                    "accepted_but_thumbs_down": forged[4] or 0},

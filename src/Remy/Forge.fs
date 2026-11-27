@@ -1,6 +1,6 @@
 /// The word forge, from the app's side. When Claude wants a word no recording has, Remy
 /// builds it from pieces of words it does have (corpus/forge.py), in the background, and
-/// only keeps it if it passes an examination by three independent listeners. An accepted
+/// only keeps it if it passes an examination by independent listeners. An accepted
 /// word is in the library for the next reply. This module queues the words, runs the forge,
 /// and serves the review page: every attempt can be played and given a thumbs up or down,
 /// and a thumbs-down takes the word out of use.
