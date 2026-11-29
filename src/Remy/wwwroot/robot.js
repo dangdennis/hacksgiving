@@ -931,7 +931,7 @@ export async function createRobot(container, spec, opts = {}) {
   const style = BUILDERS[opts.style] ? opts.style : (getStyle() || styleFor(spec.seed || 1));
   const r = rng((spec.seed || 1) ^ (style === 'scrap' ? 0x5c4a9 : 0));
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
@@ -1193,6 +1193,25 @@ export async function createRobot(container, spec, opts = {}) {
     setThinking(on) { activity(); thinking = !!on; if (on) listening = false; },
     /** A picture of the robot as it stands (a PNG data URL), for share cards. */
     snapshot() { composer.render(); return renderer.domElement.toDataURL('image/png'); },
+    /** The robot alone, facing front, on a clear background and trimmed to its outline (a canvas), for the trading card. */
+    cutout() {
+      const keep = { bg: scene.background, pos: camera.position.clone(), wall: wall.visible, floor: floor.visible };
+      const dist = camera.position.distanceTo(controls.target);
+      camera.position.copy(controls.target).add(new THREE.Vector3(0.1, 0.06, 1).normalize().multiplyScalar(dist)); camera.lookAt(controls.target);
+      scene.background = null; wall.visible = false; floor.visible = false; renderer.setClearColor(0x000000, 0);
+      renderer.render(scene, camera);
+      const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0);
+      scene.background = keep.bg; wall.visible = keep.wall; floor.visible = keep.floor; camera.position.copy(keep.pos); camera.lookAt(controls.target);
+      composer.render();
+      // trim to the robot
+      const px = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+      for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (px[(y * c.width + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 <= x0 || y1 <= y0) return c;
+      const out = document.createElement('canvas'); out.width = x1 - x0 + 4; out.height = y1 - y0 + 4;
+      out.getContext('2d').drawImage(c, x0 - 2, y0 - 2, out.width, out.height, 0, 0, out.width, out.height);
+      return out;
+    },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
     /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */
