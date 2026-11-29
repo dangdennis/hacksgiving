@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Remy is a robot with a broken voice box. It answers you by splicing together real old recordings: fireside chats, Apollo 11 and audiobooks.">
 <meta property="og:title" content="Remy">
-<meta property="og:description" content="It can&#39;t speak. So a century of voices speaks for it. Every word it says is cut from a real old recording: presidents, astronauts and storytellers.">
+<meta property="og:description" content="A robot that talks using old recordings.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://remy-tgz.sprites.app/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -469,7 +469,7 @@
       }
       lines.slice(0, 9).forEach((l, i) => g.fillText(l, 660, 180 + i * size * 1.22));
       g.fillStyle = '#9a968c'; g.font = '24px ui-sans-serif, system-ui, sans-serif';
-      g.fillText('It can\'t speak. So a century of voices speaks for it.', 660, H - 56);
+      g.fillText('A robot that talks using old recordings.', 660, H - 56);
       return c.toDataURL('image/jpeg', 0.86);
     } catch (e) { console.warn('share card', e); return null; }
   }
