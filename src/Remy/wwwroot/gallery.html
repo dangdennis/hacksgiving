@@ -12,7 +12,8 @@
 <link rel="stylesheet" href="/remy.css">
 <style>
   main { max-width:1040px; margin:0 auto; padding:8px 16px 64px; }
-  h1 { margin:0 0 4px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #note { text-align:center; margin:18vh auto 0; }
   .sub { color:var(--muted); margin:0 0 18px; font-size:.92rem; max-width:60ch; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; }
   .bot { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; transition:transform .15s, border-color .15s; }
@@ -42,8 +43,7 @@
 <body>
 <nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/gallery.html" aria-current="page">Gallery</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
 <main>
-  <h1>The gallery</h1>
-  <p class="sub">Every invite code builds its own Remy: one of four bodies, its own parts and paint, and a world to stand in. Here is every one built so far.</p>
+  <h1 class="sr">Gallery</h1>
   <div class="grid" id="grid"></div>
   <p class="sub" id="note" hidden></p>
 </main>
@@ -53,7 +53,7 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
   try {
-    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank }] = await Promise.all([import('/robot.js'), import('/worlds.js')]);
+    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank }] = await Promise.all([import('/robot.js?v=3'), import('/worlds.js?v=3')]);
     const data = await (await fetch('/api/robots')).json();
     const robots = data.robots.slice().sort((a, b) => (b.seed === data.mine) - (a.seed === data.mine));
     // the frames first, so the page has its shape; then each robot is built, photographed and put away, one at a time
@@ -92,7 +92,7 @@
         t.pic.replaceChildren(img);
       } catch (e) { console.warn('gallery', e); t.pic.textContent = 'could not draw this one'; }
     }
-  } catch (e) { console.error(e); $('note').hidden = false; $('note').textContent = 'The gallery could not load. Try again in a moment.'; }
+  } catch (e) { console.error(e); $('note').hidden = false; $('note').textContent = 'The gallery could not load. Reload the page to try again.'; }
 </script>
 </body>
 </html>

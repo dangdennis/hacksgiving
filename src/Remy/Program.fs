@@ -95,7 +95,9 @@ let main args =
     let builder = WebApplication.CreateBuilder(args)
     RateLimits.add builder.Services
     let app = builder.Build()
-    app.UseDefaultFiles().UseStaticFiles() |> ignore
+    // Pages and scripts are always checked against the server before a cached copy is used (a cheap "not modified"
+    // when unchanged), so a browser never mixes a new page with an old script.
+    app.UseDefaultFiles().UseStaticFiles(StaticFileOptions(OnPrepareResponse = Action<StaticFiles.StaticFileResponseContext>(fun ctx -> ctx.Context.Response.Headers["Cache-Control"] <- Microsoft.Extensions.Primitives.StringValues "no-cache"))) |> ignore
     app.UseRateLimiter() |> ignore
     printfn $"Limits: {RateLimits.askPerHour} questions/hour per visitor, {RateLimits.askPerDayTotal}/day in total, {RateLimits.sayPerMinute} repeats/minute per visitor."
 
