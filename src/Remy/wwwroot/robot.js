@@ -45,16 +45,16 @@ function canvasTexture(size, draw, colour = true) {
   draw(c.getContext('2d'), size);
   const t = new THREE.CanvasTexture(c);
   if (colour) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;   // stays sharp, not shimmery, at a slant
   return t;
 }
 /** Wood grain: long streaks of lighter and darker brown. */
 function woodTexture(r, base, dark) {
   return canvasTexture(512, (g, s) => {
     g.fillStyle = base; g.fillRect(0, 0, s, s);
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 110; i++) {
       const y = r() * s, wob = 4 + r() * 10;
-      g.strokeStyle = r() < 0.6 ? dark : base; g.globalAlpha = 0.06 + r() * 0.2; g.lineWidth = 0.6 + r() * 2.4;
+      g.strokeStyle = r() < 0.6 ? dark : base; g.globalAlpha = 0.06 + r() * 0.16; g.lineWidth = 2 + r() * 5;
       g.beginPath(); g.moveTo(0, y);
       for (let x = 0; x <= s; x += 32) g.lineTo(x, y + Math.sin(x / 70 + i) * wob);
       g.stroke();
@@ -66,9 +66,9 @@ function woodTexture(r, base, dark) {
 function clothTexture() {
   return canvasTexture(128, (g, s) => {
     g.fillStyle = '#b89a62'; g.fillRect(0, 0, s, s);
-    for (let i = 0; i < s; i += 4) {
-      g.fillStyle = 'rgba(60,40,15,.35)'; g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1);
-      g.fillStyle = 'rgba(255,240,200,.18)'; g.fillRect(i + 2, 0, 1, s);
+    for (let i = 0; i < s; i += 8) {             // a coarse, soft weave: fine lines shimmer when the robot moves
+      g.fillStyle = 'rgba(60,40,15,.2)'; g.fillRect(i, 0, 2, s); g.fillRect(0, i, s, 2);
+      g.fillStyle = 'rgba(255,240,200,.1)'; g.fillRect(i + 4, 0, 2, s);
     }
   });
 }
@@ -100,12 +100,11 @@ function wornTexture(r) {
       grad.addColorStop(0, rust ? 'rgba(120,62,26,.3)' : 'rgba(30,30,34,.22)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = grad; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     }
-    for (let i = 0; i < 240; i++) {                      // scratches down to bare metal
+    for (let i = 0; i < 90; i++) {                       // scratches down to bare metal (few and soft: fine detail shimmers)
       const x = r() * s, y = r() * s, len = 8 + r() * 70, a = r() * Math.PI;
-      g.strokeStyle = r() < 0.6 ? 'rgba(255,255,255,.55)' : 'rgba(20,20,22,.45)'; g.lineWidth = 0.4 + r() * 1.1;
+      g.strokeStyle = r() < 0.6 ? 'rgba(255,255,255,.4)' : 'rgba(20,20,22,.35)'; g.lineWidth = 1.5 + r() * 2;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
     }
-    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(40,30,24,${r() * 0.35})`; g.fillRect(r() * s, r() * s, 1 + r() * 2, 1 + r() * 2); }   // chips
     for (let i = 0; i < 26; i++) {                       // streaks running down from the top
       const x = r() * s, grad = g.createLinearGradient(0, 0, 0, s * (0.3 + r() * 0.5));
       grad.addColorStop(0, 'rgba(70,40,20,.3)'); grad.addColorStop(1, 'rgba(70,40,20,0)');
@@ -139,11 +138,11 @@ function gearShape(radius, teeth) {
   return s;
 }
 /** A tape reel's flange: a disc with three windows. */
-function flangeShape(radius) {
+function flangeShape(radius, windows = 3) {
   const s = new THREE.Shape(); s.absarc(0, 0, radius, 0, Math.PI * 2, false);
   const hub = new THREE.Path(); hub.absarc(0, 0, radius * 0.1, 0, Math.PI * 2, true); s.holes.push(hub);
-  for (let k = 0; k < 3; k++) {
-    const a0 = (k / 3) * Math.PI * 2 + 0.25, a1 = a0 + Math.PI * 2 / 3 - 0.5, w = new THREE.Path();
+  for (let k = 0; k < windows; k++) {
+    const a0 = (k / windows) * Math.PI * 2 + 0.25, a1 = a0 + Math.PI * 2 / windows - 0.5, w = new THREE.Path();
     w.absarc(0, 0, radius * 0.84, a0, a1, false); w.absarc(0, 0, radius * 0.4, a1, a0, true); w.closePath(); s.holes.push(w);
   }
   return s;
@@ -171,17 +170,29 @@ const audioGraph = { ctx: null, nodes: new WeakMap() };
 
 // ---------- body 1: built from radio parts ----------
 function buildRadio(k) {
-  const { r, add, plate, spec, robot } = k;
-  const hue = r();
-  const tone = pick(r, [['#5a3620', '#2c170b'], ['#6b2f1c', '#30120a'], ['#7a5a30', '#3d2a12']]);   // walnut, mahogany, oak
+  const { r, add, plate, spec, robot, t } = k;
+  // This robot's own traits, drawn from its seed (t is a separate stream, so they never shift).
+  const hue = t();
+  const tone = pick(t, [['#5a3620', '#2c170b'], ['#6b2f1c', '#30120a'], ['#7a5a30', '#3d2a12'], ['#2f2622', '#120d0a'], ['#8a4526', '#3f190c'], ['#a98552', '#5f4421']]);   // walnut, mahogany, oak, ebony, cherry, maple
+  const shellColour = pick(t, [0x1c1310, 0x3a1210, 0x12251c, 0x141c30, 0x2c2824, 0x4a3a1a]);   // bakelite: brown-black, oxblood, green, navy, grey, amber
+  const metal = pick(t, [[0xc9a14a, 0.24], [0xd6dae0, 0.2], [0xc47a4f, 0.26], [0x8f96a3, 0.34]]);   // brass, chrome, copper, pewter
+  const grille = pick(t, ['bars', 'rings', 'sun', 'slats']);
+  const tubesPer = pick(t, [1, 2, 2, 3]);
+  const topper = pick(t, ['handle', 'horn', 'lamp', 'none']);
+  const eyeStyle = pick(t, ['slit', 'slit', 'round', 'bar']);
+  const aerial = pick(t, ['whip', 'ears', 'loop']);
+  const knobCount = pick(t, [1, 2, 2, 3]);
+  const meterSide = pick(t, [-1, 1]);
+  const reelWindows = pick(t, [3, 3, 4, 5]);
+  const headScale = 1.12 + t() * 0.34;
   const woodMap = woodTexture(r, tone[0], tone[1]);
   const wood = new THREE.MeshPhysicalMaterial({ map: woodMap, metalness: 0, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.25 });
-  const bakelite = new THREE.MeshPhysicalMaterial({ color: 0x1c1310, metalness: 0.1, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.24 });
+  const bakelite = new THREE.MeshPhysicalMaterial({ color: shellColour, metalness: 0.1, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const brass = new THREE.MeshStandardMaterial({ color: metal[0], metalness: 1, roughness: metal[1] });
   const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(hue, 0.5, 0.3), metalness: 0.3, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
   const cream = new THREE.MeshStandardMaterial({ map: scaleTexture('vu'), roughness: 0.6 });
   const cloth = new THREE.MeshStandardMaterial({ map: clothTexture(), roughness: 0.95 });
-  cloth.map.repeat.set(5, 5);
+  cloth.map.repeat.set(3, 3);
   const alu = new THREE.MeshStandardMaterial({ color: 0xa9aeb6, metalness: 0.9, roughness: 0.48 });
   const tapeMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, metalness: 0.3, roughness: 0.5 });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.03, ior: 1.45, transparent: true });
@@ -191,7 +202,7 @@ function buildRadio(k) {
   const red = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3a2a, emissiveIntensity: 2.2 });
 
   // plinth: a turned wooden base with a brass band and a lit ring
-  add(new THREE.CylinderGeometry(1.1, 1.2, 0.1, 48), wood).position.y = 0.05;
+  add(new THREE.CylinderGeometry(1.1, 1.2, 0.1, pick(t, [48, 48, 8, 12])), wood).position.y = 0.05;
   const band = add(new THREE.TorusGeometry(1.12, 0.018, 8, 64), brass); band.rotation.x = Math.PI / 2; band.position.y = 0.09;
   const ring = add(new THREE.TorusGeometry(0.96, 0.012, 8, 64), glowMat, robot, false); ring.rotation.x = Math.PI / 2; ring.position.y = 0.105;
 
@@ -203,7 +214,9 @@ function buildRadio(k) {
   for (const side of [-1, 1]) { const strut = add(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), brass); strut.position.set(side * 0.36, 0.58, 0.05); strut.rotation.z = side * -0.22; }
 
   // chest: a cathedral radio cabinet, arched on top
-  const cw = 1.5, hs = 0.5, ha = 0.42, D = 0.7, y0 = 0.76, front = D / 2 + 0.035;
+  // the cabinet's own proportions: wide and low, tall and narrow, a steep arch or a shallow one
+  const cw = 1.28 + t() * 0.44, hs = 0.4 + t() * 0.2, ha = 0.2 + t() * 0.28, D = 0.7, y0 = 0.76, front = D / 2 + 0.035;
+  const cabH = hs + ha;
   const outline = new THREE.Shape();
   outline.moveTo(-cw / 2, 0); outline.lineTo(cw / 2, 0); outline.lineTo(cw / 2, hs); outline.absellipse(0, hs, cw / 2, ha, 0, Math.PI, false, 0); outline.closePath();
   const cabinet = new THREE.ExtrudeGeometry(outline, { depth: D, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.035, bevelSegments: 3, curveSegments: 24 });
@@ -212,35 +225,52 @@ function buildRadio(k) {
   // a brass arch around the face
   const arch = add(new THREE.TorusGeometry(1, 0.016, 8, 48, Math.PI), brass); arch.scale.set((cw / 2 - 0.07), ha - 0.06, 1); arch.position.set(0, y0 + hs, front);
   // the speaker: cloth behind brass fretwork
-  const gy = y0 + 0.57, gr = 0.26;
+  const gr = Math.min(0.2 + t() * 0.1, cw * 0.2, (cabH - 0.32) * 0.5), gy = y0 + 0.3 + (cabH - 0.3) * 0.5;
   add(new THREE.CircleGeometry(gr, 48), cloth, robot, false).position.set(0, gy, front - 0.012);
   add(new THREE.TorusGeometry(gr + 0.015, 0.028, 12, 48), brass).position.set(0, gy, front);
-  for (const x of [-0.16, -0.08, 0, 0.08, 0.16]) plate(0.018, Math.sqrt(gr * gr - x * x) * 2, 0.02, brass, robot, [x, gy, front]);
-  plate(gr * 2, 0.018, 0.02, brass, robot, [0, gy, front]);
+  const chord = (d) => Math.sqrt(Math.max(0.0001, gr * gr - d * d)) * 2;
+  if (grille === 'bars') {
+    for (const f of [-0.62, -0.31, 0, 0.31, 0.62]) plate(0.018, chord(f * gr), 0.02, brass, robot, [f * gr, gy, front]);
+    plate(gr * 2, 0.018, 0.02, brass, robot, [0, gy, front]);
+  } else if (grille === 'slats') {
+    for (const f of [-0.66, -0.33, 0, 0.33, 0.66]) plate(chord(f * gr), 0.018, 0.02, brass, robot, [0, gy + f * gr, front]);
+  } else if (grille === 'rings') {
+    for (const f of [0.66, 0.36]) add(new THREE.TorusGeometry(gr * f, 0.012, 8, 40), brass).position.set(0, gy, front);
+    add(new THREE.CylinderGeometry(gr * 0.12, gr * 0.12, 0.03, 20), brass).rotateX(Math.PI / 2).position.set(0, gy, front);
+  } else {
+    for (let i = 0; i < 8; i++) plate(gr * 2, 0.014, 0.02, brass, robot, [0, gy, front], [0, 0, i * Math.PI / 8]);
+    add(new THREE.CylinderGeometry(gr * 0.2, gr * 0.2, 0.03, 20), brass).rotateX(Math.PI / 2).position.set(0, gy, front + 0.004);
+  }
   const speakerGlow = new THREE.PointLight(0xffb070, 0.25, 1.6); speakerGlow.position.set(0, gy, front + 0.25); robot.add(speakerGlow);
   // the VU meter and two knobs under it
-  const vu = new THREE.Group(); vu.position.set(-0.3, y0 + 0.14, front); robot.add(vu);
+  const vu = new THREE.Group(); vu.position.set(meterSide * cw * 0.21, y0 + 0.14, front); robot.add(vu);
   plate(0.5, 0.25, 0.03, bakelite, vu);
   const face = add(new THREE.PlaneGeometry(0.44, 0.19), cream, vu, false); face.position.z = 0.018;
   const needle = new THREE.Group(); needle.position.set(0, -0.085, 0.024); vu.add(needle);
   plate(0.008, 0.17, 0.004, red, needle, [0, 0.085, 0]);
-  const chestKnobs = [0.26, 0.52].map(x => { const kn = add(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 14), bakelite); kn.rotation.x = Math.PI / 2; kn.position.set(x, y0 + 0.14, front + 0.03); plate(0.012, 0.004, 0.06, brass, kn, [0, 0.037, -0.02]); return kn; });
+  const knobR = knobCount === 3 ? 0.055 : 0.075;
+  const chestKnobs = Array.from({ length: knobCount }, (_, i) => {
+    const x = -meterSide * (0.1 + (cw * 0.5 - 0.22) * (knobCount === 1 ? 0.5 : i / (knobCount - 1)));
+    const kn = add(new THREE.CylinderGeometry(knobR, knobR + 0.01, 0.07, 14), bakelite); kn.rotation.x = Math.PI / 2; kn.position.set(x, y0 + 0.14, front + 0.03);
+    plate(0.012, 0.004, 0.06, brass, kn, [0, 0.037, -0.02]); return kn;
+  });
   // taught-word bolts: brass nuts along the bottom of the cabinet
   (spec.taught || []).slice(0, 8).forEach((word, i) => {
     const nut = add(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5 + i * 0.07) % 1, 0.6, 0.55), metalness: 0.9, roughness: 0.25 }));
-    nut.rotation.x = Math.PI / 2; nut.position.set(-0.62 + i * 0.09, y0 + 0.33, front);
+    nut.rotation.x = Math.PI / 2; nut.position.set((-cw / 2 + 0.13) + (i % 4) * 0.09, y0 + hs - 0.08 - Math.floor(i / 4) * 0.09, front);
   });
 
   // shoulders: bakelite blocks carrying vacuum tubes that glow with the voice
-  const shoulderY = y0 + 0.5, filaments = [];
+  const shoulderY = y0 + Math.min(hs, 0.5) - 0.02 + ha * 0.1, filaments = [];
+  const tubeZ = tubesPer === 1 ? [0] : tubesPer === 2 ? [-0.16, 0.16] : [-0.2, 0, 0.2], tubeScale = (tubesPer === 3 ? 1.1 : 1.45) * (0.85 + t() * 0.4);
   const arms = [-1, 1].map(side => {
     const shoulder = new THREE.Group(); shoulder.position.set(side * (cw / 2 + 0.08), shoulderY, 0); robot.add(shoulder);
     const joint = add(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 20), brass, shoulder); joint.rotation.z = Math.PI / 2;
     const pauldron = new THREE.Group(); pauldron.position.set(side * 0.16, 0.08, 0); shoulder.add(pauldron);
     plate(0.44, 0.26, 0.62, bakelite, pauldron, [0, 0, 0], [0, 0, side * -0.14]);
     plate(0.46, 0.05, 0.64, enamel, pauldron, [side * -0.01, 0.15, 0], [0, 0, side * -0.14]);
-    for (const z of [-0.16, 0.16]) {
-      const tube = new THREE.Group(); tube.position.set(side * 0.02, 0.17, z + 0.06); tube.rotation.z = side * -0.14; tube.scale.setScalar(1.45); pauldron.add(tube);
+    for (const z of tubeZ) {
+      const tube = new THREE.Group(); tube.position.set(side * 0.02, 0.17, z + 0.06); tube.rotation.z = side * -0.14; tube.scale.setScalar(tubeScale); pauldron.add(tube);
       add(new THREE.CylinderGeometry(0.075, 0.085, 0.06, 16), brass, tube).position.y = 0.03;
       add(new THREE.CapsuleGeometry(0.065, 0.2, 8, 16), glass, tube, false).position.y = 0.22;
       const fil = add(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff8a3a, emissiveIntensity: 0 }), tube, false); fil.position.y = 0.2;
@@ -267,8 +297,8 @@ function buildRadio(k) {
   });
 
   // head: a bakelite set with a tuning dial for a visor, slit eyes on the dial, a brass grille mask and a carrying handle
-  const head = new THREE.Group(); head.position.y = neckY + 0.15; head.scale.setScalar(1.3); robot.add(head);
-  const headW = 0.66, headH = 0.52, headD = 0.58, hz = headD / 2;
+  const head = new THREE.Group(); head.position.y = neckY + 0.15; head.scale.setScalar(headScale); robot.add(head);
+  const headW = 0.56 + t() * 0.2, headH = 0.46 + t() * 0.12, headD = 0.58, hz = headD / 2;
   const shell = add(new RoundedBoxGeometry(headW, headH, headD, 4, 0.09), bakelite, head); shell.position.y = headH / 2;
   const eyeY = headH * 0.63;
   const dial = add(new THREE.PlaneGeometry(headW * 0.84, 0.15), dialMat, head, false); dial.position.set(0, eyeY, hz + 0.006);
@@ -278,11 +308,20 @@ function buildRadio(k) {
   const dialNeedle = plate(0.012, 0.15, 0.008, red, head, [0, eyeY, hz + 0.014]);
   const eyeOutline = new THREE.Shape();
   [[-0.075, 0.002], [0.075, 0.034], [0.075, -0.018], [-0.075, -0.03]].forEach(([x, y], i) => i ? eyeOutline.lineTo(x, y) : eyeOutline.moveTo(x, y));
-  const eyeGeo = new THREE.ShapeGeometry(eyeOutline);
+  const eyeGeo = eyeStyle === 'round' ? new THREE.CircleGeometry(0.045, 24) : eyeStyle === 'bar' ? new THREE.PlaneGeometry(0.15, 0.03) : new THREE.ShapeGeometry(eyeOutline);
   const eyes = [-1, 1].map(side => { const e = add(eyeGeo, eyeMat, head, false); e.position.set(side * headW * 0.2, eyeY, hz + 0.02); e.scale.x = side; e.userData.x = side * headW * 0.2; return e; });
   plate(headW * 0.46, headH * 0.26, 0.05, brass, head, [0, headH * 0.22, hz]);                       // grille mask
   for (const k2 of [0, 1, 2, 3]) plate(headW * 0.38, 0.012, 0.02, bakelite, head, [0, headH * 0.13 + k2 * 0.034, hz + 0.022]);
-  const handle = add(new THREE.TorusGeometry(0.2, 0.022, 10, 32, Math.PI), brass, head); handle.position.set(0, headH - 0.01, 0);
+  if (topper === 'handle') add(new THREE.TorusGeometry(0.2, 0.022, 10, 32, Math.PI), brass, head).position.set(0, headH - 0.01, 0);
+  else if (topper === 'horn') {            // a little gramophone horn
+    const horn = add(new THREE.ConeGeometry(0.16, 0.26, 24, 1, true), new THREE.MeshStandardMaterial({ color: metal[0], metalness: 1, roughness: metal[1], side: THREE.DoubleSide }), head);
+    horn.rotation.x = -Math.PI / 2 - 0.5; horn.position.set(0, headH + 0.13, 0.04);
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 10), brass, head).position.set(0, headH + 0.04, -0.08);
+  } else if (topper === 'lamp') {          // a pilot lamp under a cage
+    add(new THREE.SphereGeometry(0.07, 20, 14), glowMat, head, false).position.set(0, headH + 0.05, 0);
+    add(new THREE.TorusGeometry(0.09, 0.012, 8, 24), brass, head).position.set(0, headH + 0.05, 0);
+    const hoop = add(new THREE.TorusGeometry(0.09, 0.012, 8, 24), brass, head); hoop.position.set(0, headH + 0.05, 0); hoop.rotation.y = Math.PI / 2;
+  }
   // ear knobs (they turn with the radio dial) and a telescopic antenna
   const knobs = [-1, 1].map(side => {
     const kn = new THREE.Group(); kn.position.set(side * (headW / 2 + 0.035), headH * 0.5, 0); head.add(kn);
@@ -292,12 +331,23 @@ function buildRadio(k) {
     return kn;
   });
   const antenna = new THREE.Group(); antenna.position.set(headW * 0.36, headH - 0.02, -headD * 0.3); antenna.rotation.z = -0.2; antenna.userData.z = -0.2; head.add(antenna);
-  add(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 8), alu, antenna).position.y = 0.13;
-  add(new THREE.CylinderGeometry(0.009, 0.009, 0.26, 8), alu, antenna).position.y = 0.38;
-  add(new THREE.SphereGeometry(0.028, 16, 12), glowMat, antenna, false).position.y = 0.52;
+  if (aerial === 'loop') {                 // a loop aerial
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 8), alu, antenna).position.y = 0.07;
+    add(new THREE.TorusGeometry(0.13, 0.012, 8, 32), alu, antenna).position.y = 0.27;
+    add(new THREE.SphereGeometry(0.026, 16, 12), glowMat, antenna, false).position.y = 0.41;
+  } else {
+    add(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 8), alu, antenna).position.y = 0.13;
+    add(new THREE.CylinderGeometry(0.009, 0.009, 0.26, 8), alu, antenna).position.y = 0.38;
+    add(new THREE.SphereGeometry(0.028, 16, 12), glowMat, antenna, false).position.y = 0.52;
+    if (aerial === 'ears') {               // rabbit ears: a second rod leaning the other way
+      const other = new THREE.Group(); other.position.set(-headW * 0.36, headH - 0.02, -headD * 0.3); other.rotation.z = 0.32; head.add(other);
+      add(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 8), alu, other).position.y = 0.13;
+      add(new THREE.CylinderGeometry(0.009, 0.009, 0.2, 8), alu, other).position.y = 0.35;
+    }
+  }
 
   // the recordings: tape reels fanned out behind the head on a brass rail
-  const rackY = y0 + 0.86, rackZ = -0.42, rackR = 1.2;
+  const rackY = y0 + cabH - 0.06, rackZ = -0.42, rackR = 1.08 + t() * 0.22;
   const rail = add(new THREE.TorusGeometry(rackR, 0.022, 8, 48, Math.PI * 0.86), brass); rail.position.set(0, rackY, rackZ - 0.05); rail.rotation.z = Math.PI * 0.07;
   for (const side of [-1, 1]) { const post = add(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 10), brass); post.position.set(side * 0.72, y0 + 0.9, rackZ - 0.05); post.rotation.z = side * -0.75; }
   const wheels = new Map();
@@ -311,7 +361,7 @@ function buildRadio(k) {
     const maxR = n <= 1 ? 0.34 : Math.min(0.34, rackR * Math.PI * 0.8 / (n - 1) * 0.56);
     const rad = Math.min(maxR, maxR * (0.72 + 0.5 * Math.sqrt(Math.max(0.01, g.weight))));
     const reel = new THREE.Group(); reel.position.set(Math.cos(a) * rackR, rackY + Math.sin(a) * rackR, rackZ + (slot % 2) * 0.05); robot.add(reel);
-    const flange = new THREE.ExtrudeGeometry(flangeShape(rad), { depth: 0.01, bevelEnabled: false, curveSegments: 20 });
+    const flange = new THREE.ExtrudeGeometry(flangeShape(rad, reelWindows), { depth: 0.01, bevelEnabled: false, curveSegments: 20 });
     add(flange, alu, reel).position.z = 0.03;
     add(flange, alu, reel).position.z = -0.04;
     const pack = add(new THREE.CylinderGeometry(rad * (0.5 + 0.38 * Math.min(1, g.weight * 3)), rad * (0.5 + 0.38 * Math.min(1, g.weight * 3)), 0.06, 32), tapeMat, reel); pack.rotation.x = Math.PI / 2;
@@ -340,16 +390,29 @@ function buildRadio(k) {
 
 // ---------- body 2: battle-worn scrap ----------
 function buildScrap(k) {
-  const { r, add, plate, spec, robot } = k;
-  const hue = r();
+  const { r, add, plate, spec, robot, t } = k;
+  // This robot's own traits, drawn from its seed (t is a separate stream, so they never shift).
+  const hue = t();
+  const paintSat = 0.4 + t() * 0.3, paintLight = 0.28 + t() * 0.16, secondHue = (hue + 0.22 + t() * 0.5) % 1;
+  const metalTone = pick(t, [0xaab0b8, 0xb89a6a, 0x7d8794, 0xc0b8a8]);
+  const bare = pick(t, [-1, 1]);                       // which arm is stripped to its frame
+  const hazardOn = pick(t, ['forearm', 'forearm', 'shoulder', 'none']);
+  const windowSides = pick(t, [6, 6, 4, 8, 32]);       // hex, diamond, octagon or round window
+  const lensSide = pick(t, [-1, 1]);                   // which eye is the salvaged lens
+  const eyeSet = pick(t, ['lens', 'lens', 'lens', 'slits', 'visor']);
+  const crest = pick(t, ['fin', 'fin', 'horns', 'none']);
+  const snapped = pick(t, [-1, 1]);                    // which ear fin is snapped short
+  const stacks = pick(t, [0, 1, 2, 2]);                // exhaust stacks behind the shoulders
+  const patchCount = 2 + Math.floor(t() * 4);
+  const headScale = 1.15 + t() * 0.34;
   const worn = wornTexture(r);
   const paintOf = (h, s, l) => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(h, s, l), map: worn, metalness: 0.55, roughness: 0.62 });
-  const paint = paintOf(hue, 0.55, 0.36);                       // what's left of the original colour
-  const faded = paintOf((hue + 0.42) % 1, 0.2, 0.36);          // plates from another machine
+  const paint = paintOf(hue, paintSat, paintLight);            // what's left of the original colour
+  const faded = paintOf(secondHue, 0.22, 0.36);                // plates from another machine
   const primer = paintOf(0.08, 0.06, 0.45);
   const rusty = new THREE.MeshStandardMaterial({ color: 0x74452a, map: worn, metalness: 0.7, roughness: 0.8 });
   const armour = new THREE.MeshStandardMaterial({ color: 0x3a3d44, map: worn, metalness: 0.8, roughness: 0.55 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xaab0b8, map: worn, metalness: 1, roughness: 0.45 });
+  const trim = new THREE.MeshStandardMaterial({ color: metalTone, map: worn, metalness: 1, roughness: 0.45 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85, metalness: 0.1 });
   const hazard = new THREE.MeshStandardMaterial({ map: hazardTexture(), metalness: 0.4, roughness: 0.7 });
   const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x05070b, metalness: 0.2, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.1 });
@@ -366,7 +429,7 @@ function buildScrap(k) {
   const cable = (pts, radius = 0.022, parent = robot) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, radius, 6), rubber, parent);
 
   // plinth
-  add(new THREE.CylinderGeometry(1.12, 1.22, 0.1, 6), armour).position.y = 0.05;
+  add(new THREE.CylinderGeometry(1.12, 1.22, 0.1, pick(t, [6, 6, 8, 5])), armour).position.y = 0.05;
   const ring = add(new THREE.TorusGeometry(0.98, 0.012, 8, 6, Math.PI * 1.7), glowMat, robot, false); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6; ring.position.y = 0.105;
 
   // pelvis and waist
@@ -380,25 +443,32 @@ function buildScrap(k) {
   cable([[-0.26, 0.4, 0.2], [-0.4, 0.62, 0.22], [-0.3, 0.84, 0.3]], 0.016);
 
   // chest: a wedge with a six-sided window onto the gears, patched and re-patched
-  const tw = 1.5 + r() * 0.3, bw = 0.8, H = 0.95, D = 0.7, y0 = 0.76, winY = 0.5, winR = 0.32;
+  // its own build: broad or narrow shoulders, a deep or shallow chest
+  const tw = 1.38 + t() * 0.5, bw = 0.68 + t() * 0.28, H = 0.86 + t() * 0.2, D = 0.7, y0 = 0.76, winY = H * 0.52, winR = 0.26 + t() * 0.07;
   const outline = new THREE.Shape();
   [[-bw / 2, 0], [bw / 2, 0], [tw / 2, H * 0.5], [tw / 2, H - 0.14], [tw / 2 - 0.16, H], [-(tw / 2 - 0.16), H], [-tw / 2, H - 0.14], [-tw / 2, H * 0.5]]
     .forEach(([x, y], i) => i ? outline.lineTo(x, y) : outline.moveTo(x, y));
   outline.closePath();
   const hex = new THREE.Path();
-  for (let i = 0; i < 6; i++) { const a = -i * Math.PI / 3, x = Math.cos(a) * winR, y = winY + Math.sin(a) * winR; i ? hex.lineTo(x, y) : hex.moveTo(x, y); }
+  const spin = windowSides === 4 ? Math.PI / 2 : 0;
+  for (let i = 0; i < windowSides; i++) { const a = spin - i * Math.PI * 2 / windowSides, x = Math.cos(a) * winR, y = winY + Math.sin(a) * winR; i ? hex.lineTo(x, y) : hex.moveTo(x, y); }
   hex.closePath(); outline.holes.push(hex);
   const chestGeo = new THREE.ExtrudeGeometry(outline, { depth: D, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
   chestGeo.translate(0, 0, -D / 2);
   add(chestGeo, paint).position.y = y0;
   const front = D / 2 + 0.03;
   const chamber = new THREE.Group(); chamber.position.set(0, y0 + winY, 0); robot.add(chamber);
-  add(new THREE.CylinderGeometry(winR + 0.05, winR + 0.05, 0.04, 6), rubber, chamber, false).rotation.x = Math.PI / 2;
+  add(new THREE.CylinderGeometry(winR + 0.05, winR + 0.05, 0.04, 32), rubber, chamber, false).rotation.x = Math.PI / 2;
   const chamberLight = new THREE.PointLight(0xffb070, 0.25, 1.6); chamberLight.position.z = 0.3; chamber.add(chamberLight);
-  const pane = add(new THREE.CylinderGeometry(winR + 0.01, winR + 0.01, 0.015, 6), glass, chamber, false); pane.rotation.set(Math.PI / 2, Math.PI / 6, 0); pane.position.z = front - 0.02;
-  const winFrame = add(new THREE.TorusGeometry(winR + 0.03, 0.035, 8, 6), trim, chamber); winFrame.position.z = front;
+  const pane = add(new THREE.CylinderGeometry(winR + 0.01, winR + 0.01, 0.015, 32), glass, chamber, false); pane.rotation.x = Math.PI / 2; pane.position.z = front - 0.02;
+  const winFrame = add(new THREE.TorusGeometry(winR + 0.03, 0.035, 8, windowSides), trim, chamber); winFrame.position.z = front; winFrame.rotation.z = spin; winFrame.userData = { rest: spin, sides: Math.min(windowSides, 8) };
   // welded patches, each with its bolts
-  for (const [px, py, pw, ph, rot, mat] of [[-tw * 0.3, 0.3, 0.3, 0.2, 0.3, rusty], [tw * 0.27, 0.42, 0.24, 0.26, -0.15, primer], [0.1, 0.86, 0.34, 0.1, 0.05, faded]]) {
+  const patches = Array.from({ length: patchCount }, (_, i) => {
+    const side = i % 2 ? 1 : -1, high = t() < 0.4;
+    return high ? [side * t() * 0.3, H - 0.08, 0.2 + t() * 0.18, 0.09, (t() - 0.5) * 0.2, pick(t, [rusty, primer, faded])]
+                : [side * (winR + 0.12 + t() * (tw * 0.5 - winR - 0.3)), 0.22 + t() * 0.2, 0.18 + t() * 0.14, 0.16 + t() * 0.12, (t() - 0.5) * 0.7, pick(t, [rusty, primer, faded])];
+  });
+  for (const [px, py, pw, ph, rot, mat] of patches) {
     const patch = new THREE.Group(); patch.position.set(px, y0 + py, front); patch.rotation.z = rot; robot.add(patch);
     plate(pw, ph, 0.03, mat, patch);
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) bolt(patch, sx * (pw / 2 - 0.03), sy * (ph / 2 - 0.03), 0.02);
@@ -433,30 +503,36 @@ function buildScrap(k) {
     const upper = new THREE.Group(); upper.position.set(side * 0.16, -0.12, 0); shoulder.add(upper);
     const fore = new THREE.Group(); fore.position.y = -0.44; upper.add(fore);
     const elbow = add(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 16), trim, upper); elbow.rotation.z = Math.PI / 2; elbow.position.y = -0.44;
-    if (side > 0) {
-      scrap(0.48, 0.34, 0.7, paint, pauldron, [0, 0, 0], [0, 0, -0.2]);
-      scrap(0.54, 0.06, 0.76, armour, pauldron, [-0.02, 0.19, 0], [0, 0, -0.2]);
-      scrap(0.06, 0.26, 0.5, trim, pauldron, [0.24, -0.04, 0], [0, 0, -0.2]);
-      for (const z of [-0.24, 0, 0.24]) { const b = add(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6), trim, pauldron); b.position.set(0.05, 0.225, z); }
+    if (side !== bare) {
+      scrap(0.48, 0.34, 0.7, paint, pauldron, [0, 0, 0], [0, 0, side * -0.2]);
+      scrap(0.54, 0.06, 0.76, hazardOn === 'shoulder' ? hazard : armour, pauldron, [side * -0.02, 0.19, 0], [0, 0, side * -0.2]);
+      scrap(0.06, 0.26, 0.5, trim, pauldron, [side * 0.24, -0.04, 0], [0, 0, side * -0.2]);
+      for (const z of [-0.24, 0, 0.24]) { const b = add(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6), trim, pauldron); b.position.set(side * 0.05, 0.225, z); }
       plate(0.2, 0.4, 0.24, armour, upper, [0, -0.2, 0]);
-      plate(0.28, 0.44, 0.33, hazard, fore, [0, -0.26, 0.02]);
-      scrap(0.08, 0.36, 0.34, armour, fore, [0.15, -0.24, 0.02]);
+      plate(0.28, 0.44, 0.33, hazardOn === 'forearm' ? hazard : faded, fore, [0, -0.26, 0.02]);
+      scrap(0.08, 0.36, 0.34, armour, fore, [side * 0.15, -0.24, 0.02]);
       plate(0.21, 0.17, 0.25, rubber, fore, [0, -0.58, 0.03]);
       plate(0.23, 0.05, 0.27, trim, fore, [0, -0.5, 0.03]);
     } else {
       // the plate is long gone: a bent scrap of it, a bare frame, cables, a three-pronged claw
-      scrap(0.3, 0.05, 0.4, rusty, pauldron, [0.02, 0.1, 0.02], [0.1, 0, 0.5]);
+      scrap(0.3, 0.05, 0.4, rusty, pauldron, [side * -0.02, 0.1, 0.02], [0.1, 0, side * -0.5]);
       for (const z of [-0.07, 0.07]) { const s = add(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 8), trim, upper); s.position.set(0, -0.22, z); }
       for (const z of [-0.08, 0.08]) { const s = add(new THREE.CylinderGeometry(0.026, 0.026, 0.44, 8), trim, fore); s.position.set(0, -0.24, z); }
       plate(0.1, 0.08, 0.26, armour, fore, [0, -0.2, 0]);
-      cable([[0.02, -0.02, 0.1], [-0.1, -0.2, 0.16], [0.02, -0.42, 0.13]], 0.018, upper);
+      cable([[0.02, -0.02, 0.1], [side * 0.1, -0.2, 0.16], [0.02, -0.42, 0.13]], 0.018, upper);
       cable([[0, -0.04, 0.12], [0.07, -0.22, 0.16], [0, -0.44, 0.1]], 0.014, fore);
       plate(0.2, 0.08, 0.22, armour, fore, [0, -0.48, 0.02]);
       for (const a of [0, 2.094, 4.188]) { const c = plate(0.035, 0.2, 0.05, trim, fore, [Math.cos(a) * 0.07, -0.6, 0.02 + Math.sin(a) * 0.07], [Math.sin(a) * 0.25, 0, -Math.cos(a) * 0.25]); c.userData.a = a; }
     }
     return { side, pauldron, upper, fore };
   });
-  spark.position.set(-(tw / 2 + 0.16), shoulderY + 0.06, 0.12);
+  spark.position.set(bare * (tw / 2 + 0.16), shoulderY + 0.06, 0.12);
+  // exhaust stacks behind the shoulders
+  for (let i = 0; i < stacks; i++) {
+    const sx = (i ? -1 : 1) * bare * -1 * (tw / 2 - 0.12), sh = 0.5 + t() * 0.3;
+    const pipe = add(new THREE.CylinderGeometry(0.06, 0.07, sh, 12), armour); pipe.position.set(sx, shoulderY + sh / 2, -D / 2 - 0.05); pipe.rotation.x = -0.12;
+    add(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 12), rusty).position.set(sx, shoulderY + sh, -D / 2 - 0.11);
+  }
 
   // neck + pistons, and cables up into the head
   const neckY = y0 + H + 0.08;
@@ -469,8 +545,8 @@ function buildScrap(k) {
   cable([[-0.34, neckY - 0.02, -0.16], [-0.42, neckY + 0.16, -0.2], [-0.24, neckY + 0.36, -0.28]], 0.018);
 
   // head: a dented helmet. One slit eye, one salvaged lens that flickers; one cheek guard missing
-  const head = new THREE.Group(); head.position.y = neckY + 0.14; head.scale.setScalar(1.32); robot.add(head);
-  const headW = 0.6 + r() * 0.08, headH = 0.54, headD = 0.6, hz = headD / 2;
+  const head = new THREE.Group(); head.position.y = neckY + 0.14; head.scale.setScalar(headScale); robot.add(head);
+  const headW = 0.54 + t() * 0.2, headH = 0.48 + t() * 0.12, headD = 0.6, hz = headD / 2;
   plate(headW, headH, headD, paint, head, [0, headH / 2, 0]);
   plate(headW * 0.8, headH * 0.7, 0.06, armour, head, [0, headH * 0.42, hz]);
   const eyeY = headH * 0.63;
@@ -480,30 +556,42 @@ function buildScrap(k) {
   plate(0.03, headH * 0.3, 0.04, trim, head, [0, headH * 0.25, hz + 0.075]);
   for (const side of [-1, 1]) for (const i of [0, 1, 2]) plate(0.07, 0.012, 0.02, rubber, head, [side * 0.07, headH * 0.17 + i * 0.035, hz + 0.072]);
   plate(headW * 0.34, 0.1, 0.16, paint, head, [0, 0.045, hz - 0.01]);
-  scrap(0.1, headH * 0.5, 0.18, faded, head, [headW * 0.43, headH * 0.26, hz - 0.03], [0, 0, -0.14]);  // the one cheek guard left
-  scrap(0.09, 0.18, headD * 0.9, paint, head, [0.02, headH + 0.04, -0.03], [-0.12, 0, 0.16]);         // crest, bent
-  const patch = new THREE.Group(); patch.position.set(-headW * 0.22, headH * 0.92, hz + 0.01); patch.rotation.z = 0.2; head.add(patch);
+  scrap(0.1, headH * 0.5, 0.18, faded, head, [-lensSide * headW * 0.43, headH * 0.26, hz - 0.03], [0, 0, lensSide * 0.14]);  // the one cheek guard left
+  if (crest === 'fin') scrap(0.09, 0.18, headD * 0.9, paint, head, [0.02, headH + 0.04, -0.03], [-0.12, 0, (t() - 0.5) * 0.5]);         // crest, bent
+  else if (crest === 'horns') for (const side of [-1, 1]) scrap(0.06, 0.22 + t() * 0.1, 0.1, trim, head, [side * headW * 0.3, headH + 0.08, 0.05], [0, 0, side * -0.3]);
+  const patch = new THREE.Group(); patch.position.set(lensSide * headW * 0.22, headH * 0.92, hz + 0.01); patch.rotation.z = (t() - 0.5) * 0.6; head.add(patch);
   plate(0.2, 0.12, 0.03, rusty, patch); for (const sx of [-1, 1]) for (const sy of [-1, 1]) bolt(patch, sx * 0.075, sy * 0.035, 0.02);
   const eyeOutline = new THREE.Shape();
   [[-0.075, 0.002], [0.075, 0.034], [0.075, -0.018], [-0.075, -0.03]].forEach(([x, y], i) => i ? eyeOutline.lineTo(x, y) : eyeOutline.moveTo(x, y));
-  const slit = add(new THREE.ShapeGeometry(eyeOutline), eyeMat, head, false); slit.position.set(headW * 0.21, eyeY, hz + 0.062); slit.userData.x = headW * 0.21;
-  const lens = new THREE.Group(); lens.position.set(-headW * 0.2, eyeY, hz + 0.062); lens.userData.x = -headW * 0.2; head.add(lens);
-  add(new THREE.TorusGeometry(0.062, 0.016, 8, 20), trim, lens);
-  add(new THREE.CircleGeometry(0.05, 20), brokenEye, lens, false);
-  for (const a of [0.5, 2.2, 3.9]) plate(0.1, 0.006, 0.004, rubber, lens, [Math.cos(a) * 0.012, Math.sin(a) * 0.012, 0.004], [0, 0, a]);   // cracks
-  const eyes = [lens, slit];
+  const slitGeo = new THREE.ShapeGeometry(eyeOutline);
+  const slitAt = (side, mat) => { const e = add(slitGeo, mat, head, false); e.position.set(side * headW * 0.21, eyeY, hz + 0.062); e.scale.x = side; e.userData.x = side * headW * 0.21; return e; };
+  let eyes;
+  if (eyeSet === 'visor') {                 // one band of light, the damaged half dimmer
+    const whole = add(new THREE.PlaneGeometry(headW * 0.36, 0.035), eyeMat, head, false); whole.position.set(-lensSide * headW * 0.19, eyeY, hz + 0.062); whole.userData.x = -lensSide * headW * 0.19;
+    const dim = add(new THREE.PlaneGeometry(headW * 0.3, 0.035), brokenEye, head, false); dim.position.set(lensSide * headW * 0.2, eyeY, hz + 0.062); dim.userData.x = lensSide * headW * 0.2;
+    eyes = [dim, whole];
+  } else if (eyeSet === 'slits') {          // two slits, one of them failing
+    eyes = [slitAt(lensSide, brokenEye), slitAt(-lensSide, eyeMat)];
+  } else {                                  // a slit, and a salvaged round lens with a cracked glass
+    const lens = new THREE.Group(); lens.position.set(lensSide * headW * 0.2, eyeY, hz + 0.062); lens.userData.x = lensSide * headW * 0.2; head.add(lens);
+    const lr = 0.05 + t() * 0.025;
+    add(new THREE.TorusGeometry(lr + 0.012, 0.016, 8, 20), trim, lens);
+    add(new THREE.CircleGeometry(lr, 20), brokenEye, lens, false);
+    for (const a of [0.5, 2.2, 3.9]) plate(lr * 2, 0.006, 0.004, rubber, lens, [Math.cos(a) * 0.012, Math.sin(a) * 0.012, 0.004], [0, 0, a]);   // cracks
+    eyes = [lens, slitAt(-lensSide, eyeMat)];
+  }
   // ear fins (they turn with the radio dial), one snapped short; a bent antenna
   const knobs = [-1, 1].map(side => {
     const kn = new THREE.Group(); kn.position.set(side * (headW / 2 + 0.03), headH * 0.5, -0.02); head.add(kn);
     const hub = add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 16), trim, kn); hub.rotation.z = Math.PI / 2;
-    const len = side < 0 ? 0.26 : 0.52;
+    const len = side === snapped ? 0.2 + t() * 0.12 : 0.44 + t() * 0.16;
     scrap(0.045, len, 0.2, armour, kn, [side * 0.03, len / 2 - 0.06, -0.02], [0, 0, side * -0.1]);
-    if (side > 0) plate(0.05, 0.1, 0.21, paint, kn, [0.052, 0.43, -0.02], [0, 0, -0.1]);
+    if (side !== snapped) plate(0.05, 0.1, 0.21, paint, kn, [side * 0.052, len - 0.09, -0.02], [0, 0, side * -0.1]);
     return kn;
   });
-  const antenna = new THREE.Group(); antenna.position.set(0.04, 0.46, -0.06); knobs[1].add(antenna);
+  const antenna = new THREE.Group(); antenna.position.set(-snapped * 0.04, 0.4, -0.06); knobs[snapped > 0 ? 0 : 1].add(antenna);
   add(new THREE.CylinderGeometry(0.008, 0.012, 0.16, 8), trim, antenna).position.y = 0.08;
-  const bent = new THREE.Group(); bent.position.y = 0.16; bent.rotation.z = -0.7; antenna.add(bent);
+  const bent = new THREE.Group(); bent.position.y = 0.16; bent.rotation.z = (t() < 0.5 ? -1 : 1) * (0.4 + t() * 0.6); antenna.add(bent);
   add(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 8), trim, bent).position.y = 0.08;
   add(new THREE.SphereGeometry(0.03, 16, 12), glowMat, bent, false).position.y = 0.17;
 
@@ -590,7 +678,8 @@ export async function createRobot(container, spec, opts = {}) {
 
   // lights: warm key with soft shadows, a strong cool rim and a warm kicker for the edges
   const key = new THREE.DirectionalLight(0xfff1e0, 1.45); key.position.set(3, 5, 4); key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 6; key.shadow.camera.near = 1; key.shadow.camera.far = 15;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;   // bias: no speckled self-shadowing
+  key.shadow.camera.near = 1; key.shadow.camera.far = 15;
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4.5, bottom: -1 });
   const rim = new THREE.DirectionalLight(0x8fd0ff, 2.4); rim.position.set(-4, 3, -3);
   const rim2 = new THREE.DirectionalLight(0xffa46b, 0.9); rim2.position.set(4, 2, -3);
@@ -614,13 +703,16 @@ export async function createRobot(container, spec, opts = {}) {
     const m = add(new RoundedBoxGeometry(x, y, z, 2, Math.min(0.03, x / 4, y / 4, z / 4)), mat, parent);
     m.position.set(...at); m.rotation.set(...rot); return m;
   };
-  const rig = BUILDERS[style]({ r, add, plate, spec, robot });
+  const rig = BUILDERS[style]({ r, add, plate, spec, robot, t: rng(((spec.seed || 1) * 2654435761) >>> 0) });
   const { head, eyes, eyeMat, glowMat, arms, pistons, antenna, knobs, wheels } = rig;
   for (const arm of arms) arm.restY = arm.pauldron.position.y;
   const antennaRest = antenna.userData.z || 0;
 
   // bloom for the eyes, lights and glowing parts
-  const composer = new EffectComposer(renderer);
+  // The glow pass draws into its own buffer, which would skip the browser's edge smoothing and leave
+  // jagged, crawling edges; a multisampled buffer keeps them smooth.
+  const smooth = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, smooth);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 1.0); composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -630,6 +722,7 @@ export async function createRobot(container, spec, opts = {}) {
   // GPU path tracer render the scene properly: glass refracts, the eyes light the
   // visor, shadows soften. Any interaction returns to real time.
   let canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
+  const SETTLED = 60;     // samples before the ray-traced picture is shown
   let tracer = null, tracing = false, lastActive = performance.now(), saved = null;
   const badge = document.createElement('div');
   Object.assign(badge.style, { position: 'absolute', left: '14px', bottom: '10px', font: '12px ui-sans-serif, system-ui', color: '#8d93a0', pointerEvents: 'none', display: 'none', zIndex: 1 });
@@ -643,7 +736,10 @@ export async function createRobot(container, spec, opts = {}) {
       if (!tracer) {
         const { WebGLPathTracer, GradientEquirectTexture } = await import('three-gpu-pathtracer');
         tracer = new WebGLPathTracer(renderer);
-        tracer.tiles.set(2, 2); tracer.bounces = 6; tracer.transmissiveBounces = 8; tracer.minSamples = 1; tracer.fadeDuration = 400;
+        // Early passes of a path tracer are pure grain, so nothing is shown until it has settled:
+        // the last real-time frame stays up, then the finished picture fades in.
+        tracer.tiles.set(2, 2); tracer.bounces = 5; tracer.transmissiveBounces = 6; tracer.filterGlossyFactor = 0.6;
+        tracer.minSamples = SETTLED; tracer.rasterizeScene = false; tracer.fadeDuration = 900;
         const sky = new GradientEquirectTexture();
         sky.topColor.set(0xfff6ea); sky.bottomColor.set(scene.background); sky.update();
         saved = { sky };
@@ -654,7 +750,6 @@ export async function createRobot(container, spec, opts = {}) {
       scene.environment = saved.sky;
       floor.material = new THREE.MeshStandardMaterial({ color: scene.background, roughness: 1 });
       tracer.setScene(scene, camera);
-      badge.style.display = 'block';
     } catch (e) { console.warn('path tracing unavailable', e); tracing = false; tracer = null; canTrace = false; }   // don't keep retrying
   }
   function stopTracing() {
@@ -686,12 +781,12 @@ export async function createRobot(container, spec, opts = {}) {
       else {
         if (tracer && saved?.env !== undefined && saved.env !== null && tracer.samples < 400) {
           tracer.renderSample();
-          badge.textContent = `ray-traced · ${Math.floor(tracer.samples)} samples`;
+          if (tracer.samples >= SETTLED) { badge.style.display = 'block'; badge.textContent = 'ray-traced'; }
         }
         clock.getDelta();
         raf = requestAnimationFrame(frame); return;
       }
-    } else if (canTrace && !busy && performance.now() - lastActive > 3000 && !document.hidden) {
+    } else if (canTrace && !busy && performance.now() - lastActive > 8000 && !document.hidden) {
       startTracing(); raf = requestAnimationFrame(frame); return;
     }
     const dt = Math.min(0.05, clock.getDelta()), T = clock.elapsedTime;
@@ -727,7 +822,7 @@ export async function createRobot(container, spec, opts = {}) {
       arm.fore.rotation.x = -shift * 0.6 - lean * 0.25 - (seg?.kind === 'speech' ? lvl * 0.08 : 0);
       arm.fore.rotation.y = arm.side * shift * 0.9;
     }
-    if (rig.spinFrame) rig.spinFrame.rotation.z = shift * Math.PI / 3;
+    if (rig.spinFrame) rig.spinFrame.rotation.z = (rig.spinFrame.userData.rest || 0) + shift * Math.PI * 2 / (rig.spinFrame.userData.sides || 6);
 
     // pistons: transform and hydraulic push them out
     const push = Math.max(shift, g === 'hydraulic' ? Math.sin(p * Math.PI) : 0);
