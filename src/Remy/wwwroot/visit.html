@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visiting a Remy</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#010203">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/remy.css">
+<style>
+  html, body { height:100%; }
+  .topnav { position:absolute; top:0; left:0; right:0; z-index:3; max-width:none; }
+  .stage-box { position:relative; height:clamp(320px, 66dvh, calc(100dvh - 220px)); overflow:hidden; }
+  .stage { position:absolute; inset:0; } .stage canvas { cursor:grab; }
+  .stage-box::after { content:''; position:absolute; left:0; right:0; bottom:0; height:90px; pointer-events:none; background:linear-gradient(to bottom, transparent, var(--bg)); }
+  .about { max-width:680px; margin:0 auto; padding:6px 18px 56px; text-align:center; }
+  .about h1 { font:400 2rem/1.15 var(--display); margin:0 0 6px; }
+  .about p { color:var(--muted); margin:6px 0; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:12px 0; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:.85rem; color:var(--fg); background:var(--card); }
+  .chip.uncommon { border-color:#5fd0c5; } .chip.rare { border-color:#cfd8e6; } .chip.legendary { border-color:#ffc64a; color:#ffd77a; } .chip.mythic { border-color:#ff6a2a; color:#ffa56b; }
+  .go { display:inline-block; margin-top:14px; padding:10px 20px; border-radius:999px; background:var(--accent); color:var(--on-accent); text-decoration:none; font-weight:600; }
+  .back { color:var(--accent2); }
+  #note { margin-top:20vh; }
+</style>
+<script type="importmap">
+  { "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
+    "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js" } }
+</script>
+</head>
+<body>
+<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/gallery.html">Gallery</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
+<div class="stage-box" id="box" hidden><div class="stage" id="stage"></div></div>
+<main class="about" id="about"></main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
+  const fail = (text) => { const p = el('p', null, text); p.id = 'note'; const back = el('a', 'back', 'Back to the gallery'); back.href = '/gallery.html'; $('about').replaceChildren(p, back); };
+  try {
+    const seed = Number(new URLSearchParams(location.search).get('seed'));
+    const res = Number.isInteger(seed) && seed > 0 ? await fetch('/api/robot/seed/' + seed) : null;
+    if (!res?.ok) fail('There is no robot here.');
+    else {
+      const { robot: spec, mine } = await res.json();
+      const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=4'), import('/worlds.js?v=4')]);
+      const id = identity(spec.seed), roll = rarity(spec.seed), carried = kit(spec.seed), world = WORLDS.find(w => w.key === worldFor(spec.seed)).name;
+      document.title = id.name;
+      const about = $('about'), chips = el('div', 'chips');
+      const chip = (text, cls) => chips.append(el('span', 'chip' + (cls ? ' ' + cls : ''), text));
+      if (roll.key !== 'common') chip(`${roll.name} · ${roll.perk}`, roll.key);
+      chip(BODY[styleFor(spec.seed)] + ' body'); chip(world); if (carried) chip(carried.name); if (spec.temper) chip(spec.temper.name); chip(rank(spec.replies)[1]);
+      const voices = (spec.gears || []).map(g => g.name), taught = spec.taught || [];
+      about.append(el('h1', null, id.name), chips);
+      if (voices.length) about.append(el('p', null, 'Speaks with: ' + voices.slice(0, 5).join(', ') + (voices.length > 5 ? ` and ${voices.length - 5} more` : '') + '.'));
+      if (taught.length) about.append(el('p', null, 'Words it was taught: ' + taught.slice(0, 8).join(', ') + '.'));
+      if (mine) { const go = el('a', 'go', 'This one is yours: talk to it'); go.href = '/'; about.append(go); }
+      else about.append(el('p', null, 'You can look, and drag it round. Only its owner can talk to it.'));
+      const back = el('p'); const link = el('a', 'back', 'Back to the gallery'); link.href = '/gallery.html'; back.append(link); about.append(back);
+      if (webglAvailable()) { $('box').hidden = false; await createRobot($('stage'), spec); }
+    }
+  } catch (e) { console.error(e); fail('This robot could not be shown. Reload the page to try again.'); }
+</script>
+</body>
+</html>

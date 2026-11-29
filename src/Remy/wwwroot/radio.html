@@ -296,7 +296,7 @@ function showStage() {
     const hosts = await (await fetch('/api/radio/hosts')).json();
     const box = $('hosts');
     let createRobot = null, ok = false;
-    try { const m = await import('/robot.js?v=3'); ok = m.webglAvailable(); createRobot = m.createRobot; } catch (e) { console.error('robot', e); }
+    try { const m = await import('/robot.js?v=4'); ok = m.webglAvailable(); createRobot = m.createRobot; } catch (e) { console.error('robot', e); }
     for (const h of hosts) {
       const fig = document.createElement('figure'); fig.className = 'host';
       const stage = document.createElement('div'); stage.className = 'stage';

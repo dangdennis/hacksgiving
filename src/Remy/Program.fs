@@ -198,6 +198,14 @@ let main args =
         let lib = currentLib ()
         let mine = Auth.account ctx |> Option.map (fun a -> (Robot.forAccount lib a).seed)
         box {| robots = Robot.all lib; mine = (match mine with Some s -> box s | None -> null) |})) |> ignore
+    // One robot by its seed, for the visit page: anyone may look, only its owner may talk to it.
+    app.MapGet("/api/robot/seed/{seed:int}", Func<HttpContext, int, IResult>(fun ctx seed ->
+        let lib = currentLib ()
+        match Robot.all lib |> List.tryFind (fun r -> r.seed = seed) with
+        | Some r ->
+            let mine = Auth.account ctx |> Option.exists (fun a -> (Robot.forAccount lib a).seed = seed)
+            Results.Ok {| robot = r; mine = mine |}
+        | None -> Results.NotFound())) |> ignore
     app.MapGet("/api/robot/share/{id}", Func<string, IResult>(fun id ->
         match Share.get id with
         | Some sh ->

@@ -16,7 +16,7 @@
   #note { text-align:center; margin:18vh auto 0; }
   .sub { color:var(--muted); margin:0 0 18px; font-size:.92rem; max-width:60ch; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; }
-  .bot { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; transition:transform .15s, border-color .15s; }
+  .bot { display:flex; flex-direction:column; text-decoration:none; color:inherit; transition:transform .15s, border-color .15s; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; transition:transform .15s, border-color .15s; }
   .bot:hover, .bot:focus-visible { transform:translateY(-2px); border-color:var(--muted); }
   .bot.mine { border-color:var(--accent); }
   .bot .pic { aspect-ratio:7/5; background:#07080c; display:grid; place-items:center; color:var(--muted); font-size:.85rem; }
@@ -26,6 +26,7 @@
   .bot .name small { font:500 .72rem/1 ui-monospace, Menlo, monospace; color:var(--muted); }
   .bot .what { color:var(--muted); font-size:.84rem; margin-top:3px; }
   .roll { font:600 .72rem/1.3 ui-sans-serif, system-ui, sans-serif; text-transform:uppercase; letter-spacing:.06em; margin-top:5px; }
+  .roll.mythic { color:#ff8a4a; } .bot.mythic { border-color:#ff6a2a; box-shadow:0 0 22px rgba(255,106,42,.3); }
   .roll.uncommon { color:#5fd0c5; } .roll.rare { color:#cfd8e6; } .roll.legendary { color:#ffc64a; }
   .bot.rare { border-color:#8b94a3; } .bot.legendary { border-color:#ffc64a; box-shadow:0 0 22px rgba(255,198,74,.25); }
   .you { color:var(--accent); font:600 .72rem/1 ui-sans-serif, system-ui, sans-serif; text-transform:uppercase; letter-spacing:.08em; }
@@ -53,18 +54,19 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
   try {
-    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank }] = await Promise.all([import('/robot.js?v=3'), import('/worlds.js?v=3')]);
+    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=4'), import('/worlds.js?v=4')]);
     const data = await (await fetch('/api/robots')).json();
     const robots = data.robots.slice().sort((a, b) => (b.seed === data.mine) - (a.seed === data.mine));
     // the frames first, so the page has its shape; then each robot is built, photographed and put away, one at a time
     const tiles = robots.map(spec => {
       const id = identity(spec.seed), world = worldFor(spec.seed), mine = spec.seed === data.mine;
-      const tile = el('div', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
+      const tile = el('a', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
+      tile.href = '/visit.html?seed=' + spec.seed;
       const name = el('div', 'name'); name.append(el('span', null, id.name));
       const voices = (spec.gears || []).length, taught = (spec.taught || []).length;
       const roll = rarity(spec.seed);
       meta.append(name, el('div', 'what', `${BODY[styleFor(spec.seed)]} · ${WORLDS.find(w => w.key === world).name} · ${spec.temper?.name || ''}`));
-      meta.append(el('div', 'what', `${rank(spec.replies)[1]} · ${voices} voices` + (taught ? ` · ${taught} taught` : '')));
+      meta.append(el('div', 'what', `${rank(spec.replies)[1]}${kit(spec.seed) ? ' · ' + kit(spec.seed).name : ''} · ${voices} voices` + (taught ? ` · ${taught} taught` : '')));
       if (roll.key !== 'common') { tile.classList.add(roll.key); meta.append(el('div', 'roll ' + roll.key, `${roll.name} · ${roll.perk} · ${roll.odds}`)); }
       if (mine) meta.append(el('div', 'you', 'yours'));
       tile.append(pic, meta); $('grid').append(tile);
@@ -75,7 +77,7 @@
     else for (const t of tiles) {
       try {
         // a picture already made in this browser is reused; otherwise the robot is built, photographed and put away
-        const key = `remy-pic-3-${t.spec.seed}-${rank(t.spec.replies)[0]}-${(t.spec.gears || []).length}-${(t.spec.taught || []).length}`;
+        const key = `remy-pic-5-${t.spec.seed}-${rank(t.spec.replies)[0]}-${(t.spec.gears || []).length}-${(t.spec.taught || []).length}`;
         const img = new Image(); img.alt = '';
         let saved = null; try { saved = localStorage.getItem(key); } catch {}
         if (saved) img.src = saved;

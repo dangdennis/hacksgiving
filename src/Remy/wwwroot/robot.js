@@ -26,7 +26,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { paintWorld, worldFor, rarity, rank, MOTION, DAYLIT } from './worlds.js?v=3';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { paintWorld, worldFor, rarity, rank, kit, MOTION, DAYLIT, LIGHTS, REFLECT } from './worlds.js?v=4';
+
+// wet streets, water and polished floors mirror the robot: only the robot (the painted world shows through), fading with distance
+const MIRROR = {
+  name: 'RemyMirror', uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, strength: { value: 0.5 } },
+  vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; varying vec2 vP; void main() { vUv = textureMatrix * vec4(position, 1.0); vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform float strength; varying vec4 vUv; varying vec2 vP; void main() { vec4 base = texture2DProj(tDiffuse, vUv); float fade = 1.0 - smoothstep(0.9, 2.7, length(vP)); gl_FragColor = vec4(base.rgb, base.a * strength * fade); }',
+};
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const STYLES = [{ key: 'radio', name: 'Radio' }, { key: 'scrap', name: 'Scrap' }, { key: 'armour', name: 'Armour' }, { key: 'dome', name: 'Dome' }];
@@ -986,15 +994,36 @@ export async function createRobot(container, spec, opts = {}) {
     [...painted.layers, painted.front].forEach((cv, i) => {
       const front = i === painted.layers.length, D = front ? 1.2 : 30 - i;
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
-      if (front) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;   // the weather drifts (see frame)
+      if (front || cv.fx?.scroll) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;   // the weather and some layers drift (see frame)
       const span = 2 * D * Math.tan(THREE.MathUtils.degToRad(15)) * 1.12;   // a little larger than the view, so it can slide
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span * aspect, span), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: !front }));
       mesh.position.z = -D; mesh.renderOrder = front ? 20 : -20 + i; camera.add(mesh);
       mesh.material.color.copy(front ? new THREE.Color(1, 1, 1) : daylight);
-      backdrop.push({ mesh, span, aspect, front, k: front ? 1 : 0.12 + 0.88 * i / (painted.layers.length - 1) });
+      backdrop.push({ mesh, span, aspect, front, i, fx: front ? null : cv.fx, k: front ? 1 : 0.12 + 0.88 * i / (painted.layers.length - 1) });
     });
   }
   paintBackdrop(w / h);
+  // the world lights the robot: its own colours on the main light and the two edge lights
+  const lit = LIGHTS[worldKey] || LIGHTS.alpine, night = daylight.r < 0.6 ? 0.6 : 1;
+  key.color.setHex(lit.key[0]); key.intensity = lit.key[1] * night; rim.color.setHex(lit.rim[0]); rim.intensity = lit.rim[1]; rim2.color.setHex(lit.rim2[0]); rim2.intensity = lit.rim2[1];
+  if (night < 1) rim.color.lerp(new THREE.Color(0x6f8cff), 0.5);
+  if (lit.env) scene.environmentIntensity = lit.env;
+  const keyBase = key.intensity, stormy = worldKey === 'storm', indoors = worldKey === 'reef' || worldKey === 'workshop';
+  let flash = 0, nextFlash = 3 + Math.random() * 5, flashOK = 0, dim = 1;
+  // a mirror on the ground, where the world's ground would have one (not on phones: it draws the robot twice)
+  if (REFLECT[worldKey] && !phone) {
+    const mirror = new Reflector(new THREE.CircleGeometry(2.7, 48), { textureWidth: 512, textureHeight: 512, clipBias: 0.003, shader: MIRROR });
+    mirror.rotation.x = -Math.PI / 2; mirror.position.y = 0.004; mirror.renderOrder = -5;
+    mirror.material.transparent = true; mirror.material.depthWrite = false; mirror.material.uniforms.strength.value = REFLECT[worldKey];
+    const inner = mirror.onBeforeRender;
+    mirror.onBeforeRender = (rn, sc, cam) => {
+      const bg = scene.background, alpha = rn.getClearAlpha(), was = camera.children.map(c => c.visible);
+      camera.children.forEach(c => { c.visible = false; }); floor.visible = false; scene.background = null; rn.setClearAlpha(0);
+      inner.call(mirror, rn, sc, cam);
+      rn.setClearAlpha(alpha); scene.background = bg; floor.visible = true; camera.children.forEach((c, i) => { c.visible = was[i]; });
+    };
+    scene.add(mirror);
+  }
 
   const robot = new THREE.Group(); scene.add(robot);
   const add = (geo, mat, parent = robot, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = shadow; parent.add(m); return m; };
@@ -1007,9 +1036,65 @@ export async function createRobot(container, spec, opts = {}) {
   const { head, eyes, eyeMat, glowMat, arms, pistons, antenna, knobs, wheels } = rig;
   for (const arm of arms) arm.restY = arm.pauldron.position.y;
 
-  // a rare roll plates the whole body in gold or chrome
+  // what it carries: an extra that changes its outline (worlds.js picks it from the seed)
+  const carried = kit(spec.seed || 1), box = new THREE.Box3().setFromObject(robot), size = box.getSize(new THREE.Vector3());
+  const accent = rig.palette?.[0] || [255, 170, 90], accentCol = new THREE.Color(accent[0] / 255, accent[1] / 255, accent[2] / 255);
+  const kitMat = new THREE.MeshStandardMaterial({ color: 0x2b2e38, metalness: 0.85, roughness: 0.35 });
+  const kitGlow = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: accentCol, emissiveIntensity: 2.2 });
+  const backZ = Math.max(box.min.z, -0.8), shoulderY = box.min.y + size.y * 0.6, topY = Math.min(box.max.y, 2.98);
+  let drone = null, halo = null, cape = null, flag = null; const flames = [];
+  if (carried?.key === 'drone') {
+    drone = new THREE.Group();
+    add(new THREE.SphereGeometry(0.13, 20, 14), kitMat, drone); add(new THREE.SphereGeometry(0.05, 12, 10), kitGlow, drone).position.z = 0.11;
+    const hoop = add(new THREE.TorusGeometry(0.2, 0.014, 8, 40), kitGlow, drone); hoop.rotation.x = Math.PI / 2;
+    for (const sx of [-1, 1]) { const fin = add(new THREE.BoxGeometry(0.12, 0.02, 0.07), kitMat, drone); fin.position.set(sx * 0.19, 0.03, 0); }
+    scene.add(drone);
+  } else if (carried?.key === 'jetpack') {
+    const pack = new THREE.Group(); pack.position.set(0, shoulderY, backZ - 0.1); robot.add(pack);
+    for (const sx of [-1, 1]) {
+      const tank = add(new THREE.CapsuleGeometry(0.17, 0.62, 6, 16), kitMat, pack); tank.position.set(sx * size.x * 0.24, 0.1, 0);
+      const band = add(new THREE.TorusGeometry(0.175, 0.02, 8, 24), kitGlow, pack); band.rotation.x = Math.PI / 2; band.position.set(sx * size.x * 0.24, 0.25, 0);
+      const nozzle = add(new THREE.ConeGeometry(0.15, 0.2, 16, 1, true), kitMat, pack); nozzle.position.set(sx * size.x * 0.24, -0.45, 0);
+      const flame = add(new THREE.ConeGeometry(0.09, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x6fd0ff, emissiveIntensity: 3, transparent: true, opacity: 0.85 }), pack, false);
+      flame.rotation.x = Math.PI; flame.position.set(sx * size.x * 0.24, -0.78, 0); flames.push(flame);
+    }
+  } else if (carried?.key === 'halo') {
+    halo = new THREE.Group(); halo.position.set(0, topY + 0.16, 0); robot.add(halo);
+    add(new THREE.TorusGeometry(0.5, 0.022, 10, 64), kitGlow, halo, false).rotation.x = Math.PI / 2;
+    const second = add(new THREE.TorusGeometry(0.62, 0.01, 8, 64), kitMat, halo, false); second.rotation.x = Math.PI / 2 + 0.3;
+  } else if (carried?.key === 'cape') {
+    cape = new THREE.Group(); cape.position.set(0, shoulderY + 0.15, backZ - 0.05); robot.add(cape);
+    for (let i = 0; i < 7; i++) {
+      const u = i / 6 - 0.5, reach = size.x * (0.5 + Math.abs(u) * 0.5);
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(u * size.x * 0.5, 0, 0), new THREE.Vector3(u * reach * 1.1, -0.5, -0.22), new THREE.Vector3(u * reach * 1.5, -(shoulderY - 0.25) * 0.75, -0.12 - r() * 0.2), new THREE.Vector3(u * reach * 1.7, -(shoulderY - 0.2), 0.05)]);
+      add(new THREE.TubeGeometry(curve, 20, 0.022 + r() * 0.014, 6), kitMat, cape);
+      const tip = add(new THREE.SphereGeometry(0.04, 10, 8), kitGlow, cape, false); tip.position.copy(curve.getPoint(1));
+    }
+  } else if (carried?.key === 'pennant') {
+    const mast = new THREE.Group(); mast.position.set(-size.x * 0.3, shoulderY, backZ - 0.05); robot.add(mast);
+    const h = topY - shoulderY + 0.55; add(new THREE.CylinderGeometry(0.014, 0.014, h, 8), kitMat, mast).position.y = h / 2;
+    const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.lineTo(0.55, -0.13); shape.lineTo(0, -0.28);
+    flag = add(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.35, side: THREE.DoubleSide, roughness: 0.8 }), mast, false); flag.position.y = h;
+  }
+
+  // a rare roll plates the whole body in chrome or gold; the rarest runs with molten seams
   const roll = rarity(spec.seed || 1);
-  if (roll.finish) {
+  let lava = null; const lavaMats = [];
+  if (roll.finish === 'molten') {
+    lava = canvasTexture(256, (g, sz) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, sz, sz); g.lineJoin = 'round';
+      for (const [w, c, blur] of [[9, '#7a1c00', 10], [3.5, '#ff7a1a', 6], [1.2, '#fff0b0', 0]]) {
+        const rr = rng(77); g.strokeStyle = c; g.lineWidth = w; g.shadowColor = '#ff5a14'; g.shadowBlur = blur;
+        for (let i = 0; i < 9; i++) { let x = rr() * sz, y = rr() * sz; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (rr() - 0.5) * 90; y += (rr() - 0.5) * 90; g.lineTo(x, y); } g.stroke(); }
+      }
+    });
+    lava.wrapS = lava.wrapT = THREE.RepeatWrapping;
+    robot.traverse(o => {
+      const m = o.material;
+      if (!m || !m.isMeshStandardMaterial || lavaMats.includes(m) || m.transparent || m.emissiveIntensity > 0.2 && m.emissive.getHex()) return;
+      lavaMats.push(m); m.color.lerp(new THREE.Color(0x14100e), 0.9); m.metalness = 0.55; m.roughness = 0.4; m.emissive.setHex(0xff5a14); m.emissiveMap = lava; m.emissiveIntensity = 2; m.needsUpdate = true;
+    });
+  } else if (roll.finish) {
     const tint = new THREE.Color(roll.finish === 'gold' ? 0xffc64a : 0xdfe6f0), done = new Set();
     robot.traverse(o => {
       const m = o.material;
@@ -1023,6 +1108,11 @@ export async function createRobot(container, spec, opts = {}) {
     robot.add(hold); hold.add(c); return { hold, y };
   }).sort((a, b) => a.y - b.y);
   let revealAt = -1, revealDone = null;
+  // idle life
+  const temper = spec.temper?.key;
+  let gazeX = 0, gazeY = 0, gx = 0, gy = 0, nextGlance = 2, ptr = null, ptrAt = -1e9, act = 'wave', actAt = 1.2, nextAct = 10 + Math.random() * 8, wave = 0;
+  const onPtr = (e) => { const b = container.getBoundingClientRect(); if (!b.width) return; ptr = [(e.clientX - (b.left + b.width / 2)) / (b.width / 2), (e.clientY - (b.top + b.height / 2)) / (b.height / 2)]; ptrAt = performance.now(); };
+  addEventListener('pointermove', onPtr, { passive: true });
   // it grows with use: a ring of light round its feet for each step up in standing
   const rings = [];
   for (let i = 0; i < rank(spec.replies)[0]; i++) {
@@ -1147,6 +1237,25 @@ export async function createRobot(container, spec, opts = {}) {
     if (g === 'transform') turnY += Math.sin(p * Math.PI) * 0.4;
     if (g === 'glitch') { head.position.x = (Math.random() - 0.5) * 0.02; } else head.position.x = 0;
     if (g === 'powerdown' || g === 'winddown') tiltX += p * 0.25;
+    // idle life: it looks about, follows your pointer (the shy one looks away), and now and then does something in character
+    const calm = !playing && !listening && !thinking && revealAt < 0;
+    if (ptr && performance.now() - ptrAt < 2500) { const way = temper === 'shy' ? -0.6 : 1; gx = Math.max(-1, Math.min(1, ptr[0])) * 0.42 * way; gy = Math.max(-1, Math.min(1, ptr[1])) * 0.16 * way; }
+    else if (T > nextGlance) {
+      nextGlance = T + (2.5 + Math.random() * 4) * (temper === 'deadpan' ? 2.5 : 1);
+      gx = (Math.random() - 0.5) * (temper === 'deadpan' ? 0.2 : 0.7); gy = (Math.random() - 0.5) * 0.2 + (temper === 'wistful' ? -0.2 : temper === 'shy' ? 0.1 : 0);
+    }
+    gazeX += (gx - gazeX) * 0.06; gazeY += (gy - gazeY) * 0.06;
+    if (calm && T > nextAct) { nextAct = T + 9 + Math.random() * 10; actAt = T; act = { theatrical: 'bow', cheerful: 'wave', grumpy: 'shake', wistful: 'sigh', shy: 'duck' }[temper] || (Math.random() < 0.4 ? 'wave' : 'none'); }
+    const au = (T - actAt) / 1.9, swell = au >= 0 && au < 1 ? Math.sin(au * Math.PI) : 0;
+    wave = act === 'wave' ? swell : 0;
+    if (calm || swell) {
+      turnY += gazeX; tiltX += gazeY;
+      if (act === 'bow') { robot.rotation.x += swell * 0.3; tiltX += swell * 0.3; }
+      if (act === 'shake') turnY += Math.sin(au * Math.PI * 5) * 0.3 * swell;
+      if (act === 'sigh') { tiltX -= swell * 0.3; robot.position.y += swell * 0.03; }
+      if (act === 'duck') { tiltX += swell * 0.25; tiltZ += swell * 0.15; }
+      if (act === 'wave') robot.position.y += Math.abs(Math.sin(au * Math.PI * 4)) * 0.03 * swell;
+    }
     if (listening) { tiltZ = 0.1; tiltX = 0.1 + heard * 0.05; turnY = 0; }
     if (thinking) { tiltX -= 0.08; turnY = Math.sin(T * 1.1) * 0.22; tiltZ = 0; }
     head.rotation.x += (tiltX - head.rotation.x) * 0.15; head.rotation.y += (turnY - head.rotation.y) * 0.15; head.rotation.z += (tiltZ - head.rotation.z) * 0.15;
@@ -1159,6 +1268,7 @@ export async function createRobot(container, spec, opts = {}) {
       arm.fore.rotation.x = -shift * 0.6 - lean * 0.25 - (seg?.kind === 'speech' ? lvl * 0.08 : 0);
       arm.fore.rotation.y = arm.side * shift * 0.9;
     }
+    { const hand = arms[1] || arms[0]; if (hand) { hand.upper.rotation.x -= wave * 0.9; hand.fore.rotation.x -= wave * 1.3; hand.fore.rotation.z = Math.sin(T * 10) * 0.4 * wave; } }
     if (rig.spinFrame) rig.spinFrame.rotation.z = (rig.spinFrame.userData.rest || 0) + shift * Math.PI * 2 / (rig.spinFrame.userData.sides || 6);
 
     // pistons: transform and hydraulic push them out
@@ -1204,10 +1314,10 @@ export async function createRobot(container, spec, opts = {}) {
     const drift = MOTION[worldKey] || [0, 0];
     for (const b of backdrop) if (b.front) { b.mesh.material.map.offset.x = (T * drift[0]) % 1; b.mesh.material.map.offset.y = (T * drift[1]) % 1; }
     rings.forEach((ring, i) => { ring.material.emissiveIntensity = 1.8 + Math.sin(T * 1.6 + i * 1.3) * 0.7 + lvl * 3; });
-    if ((playing && !wasPlaying) || T > nextStar) { starAt = T; nextStar = T + 9 + Math.random() * 14; starFrom = [(Math.random() - 0.3) * 7, 3 + Math.random() * 2.5]; }
+    if (!indoors && ((playing && !wasPlaying) || T > nextStar || (thinking && starAt < 0))) { starAt = T; nextStar = T + 9 + Math.random() * 14; starFrom = [(Math.random() - 0.3) * 7, 3 + Math.random() * 2.5]; }
     wasPlaying = playing;
     if (starAt >= 0) {
-      const u = (T - starAt) / 0.8;
+      const u = (T - starAt) / (thinking ? 0.45 : 0.8);
       if (u >= 1) { starAt = -1; star.material.opacity = 0; }
       else { star.position.x = starFrom[0] + u * 6; star.position.y = starFrom[1] - u * 3.3; star.material.opacity = Math.sin(u * Math.PI); }
     }
@@ -1224,7 +1334,37 @@ export async function createRobot(container, spec, opts = {}) {
     }
     controls.update();
     const az = controls.getAzimuthalAngle() / 0.9, tilt = (controls.getPolarAngle() - Math.PI / 2) / 0.4;
-    for (const b of backdrop) { b.mesh.position.x = az * 0.05 * b.k * b.span * b.aspect; b.mesh.position.y = Math.max(-1, Math.min(1, tilt)) * 0.05 * b.k * b.span; }
+    // the sky dims while Remy thinks; lightning strikes in the storm, and on a loud word elsewhere
+    dim += ((thinking ? 0.5 : 1) - dim) * 0.06;
+    if ((stormy && T > nextFlash) || (lvl > 0.7 && T > flashOK && !indoors)) { flash = 1; nextFlash = T + 3 + Math.random() * 7; flashOK = T + 3; }
+    flash *= Math.exp(-dt * (flash > 0.5 && Math.random() < 0.2 ? 0 : 6));
+    key.intensity = keyBase * (1 + flash * 1.4);
+    if (lit.cycle) { rim.color.setHSL((T * 0.07) % 1, 1, 0.6); rim2.color.setHSL((T * 0.07 + 0.5) % 1, 1, 0.6); }
+    for (const b of backdrop) {
+      const fx = b.fx, mat = b.mesh.material; let x = az * 0.05 * b.k * b.span * b.aspect, y = Math.max(-1, Math.min(1, tilt)) * 0.05 * b.k * b.span;
+      if (!b.front) {
+        let m = dim;
+        if (fx) {
+          if (fx.scroll) { mat.map.offset.x = (T * fx.scroll[0]) % 1; mat.map.offset.y = (T * fx.scroll[1]) % 1; }
+          if (fx.bob) { x += Math.sin(T * fx.bob[2] + b.i) * fx.bob[0] * b.span * b.aspect; y += Math.sin(T * fx.bob[2] + b.i) * fx.bob[1] * b.span; }
+          if (fx.pulse) m *= 1 - fx.pulse[0] * (0.5 + 0.5 * Math.sin(T * fx.pulse[1] * 2 + b.i));
+          if (fx.voice) m *= 1 + fx.voice * lvl * 1.4;
+          if (fx.flash) m *= 1 + fx.flash * flash * 1.6;
+          if (fx.breathe) b.mesh.scale.setScalar(1 + fx.breathe * (0.5 + 0.5 * Math.sin(T * 0.3)));
+          if (fx.bolt && revealAt < 0) mat.opacity = Math.min(1, flash * 1.5);
+        }
+        if (fx?.hue) mat.color.setHSL((((T * fx.hue) % 1) + 1) % 1, 0.6, 0.72).multiplyScalar(m * 1.25); else mat.color.copy(daylight).multiplyScalar(m);
+      }
+      b.mesh.position.x = x; b.mesh.position.y = y;
+    }
+    // what it carries
+    if (drone) { const a = T * 0.7; drone.position.set(Math.sin(a) * 1.5, topY * 0.78 + Math.sin(T * 1.9) * 0.08, Math.cos(a) * 0.9); drone.rotation.y = a + Math.PI / 2; drone.rotation.z = Math.sin(T * 1.9) * 0.15; drone.visible = revealAt < 0; }
+    if (halo) { halo.rotation.y = T * 0.6; halo.rotation.x = Math.sin(T * 0.8) * 0.12; halo.position.y = topY + 0.16 + Math.sin(T * 1.4) * 0.03; }
+    if (cape) { cape.rotation.z = Math.sin(T * 1.1) * 0.03; cape.rotation.x = Math.sin(T * 0.8) * 0.04 - lvl * 0.05; }
+    if (flag) flag.rotation.y = Math.sin(T * 2.4) * 0.35 + 0.2;
+    for (const f of flames) { f.scale.y = 0.7 + Math.random() * 0.35 + lvl * 1.2; f.material.emissiveIntensity = 2.5 + lvl * 4; }
+    kitGlow.emissiveIntensity = 2 + Math.sin(T * 2.2) * 0.5 + lvl * 3;
+    if (lava) { lava.offset.y = (T * 0.025) % 1; lava.offset.x = Math.sin(T * 0.2) * 0.05; const e = 1.7 + Math.sin(T * 1.3) * 0.5 + lvl * 3; for (const m of lavaMats) m.emissiveIntensity = e; }
     composer.render();
     if (!shownOnce) { shownOnce = true; container.classList.add('ready'); }   // the page fades the canvas in (remy.css)
     raf = requestAnimationFrame(frame);
@@ -1272,11 +1412,12 @@ export async function createRobot(container, spec, opts = {}) {
     reveal() {
       for (const part of parts) part.hold.visible = false;
       for (const b of backdrop) if (!b.front) b.mesh.material.opacity = 0;
+      if (drone) drone.visible = false;
       revealAt = Infinity;   // starts on the next frame drawn (the clock may be stale if the page was in the background)
       return new Promise(res => { revealDone = res; });
     },
     /** What this robot rolled (worlds.js): its rarity and the world it stands in. */
-    get rarity() { return roll; }, get world() { return worldKey; },
+    get rarity() { return roll; }, get world() { return worldKey; }, get kit() { return carried; },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
     /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */
@@ -1285,7 +1426,7 @@ export async function createRobot(container, spec, opts = {}) {
     setStation(f) { station = f; },
     get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; },
     pause(on) { if (on) cancelAnimationFrame(raf); else raf = requestAnimationFrame(frame); },
-    dispose() { cancelAnimationFrame(raf); ro.disconnect(); seen.disconnect(); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
+    dispose() { cancelAnimationFrame(raf); ro.disconnect(); seen.disconnect(); removeEventListener('pointermove', onPtr); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
   };
 }
 

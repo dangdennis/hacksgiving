@@ -15,20 +15,27 @@ Every reply plays through one audio element, which the first tap unlocks with a 
 
 ## Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in one of **four bodies**. The seed picks the body and the account keeps it; there is no switch. The gallery page (`wwwroot/gallery.html`, `GET /api/robots`) shows every account's robot in its world, known only by its number:
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in one of **four bodies**. The seed picks the body and the account keeps it; there is no switch. The gallery page (`wwwroot/gallery.html`, `GET /api/robots`) shows every account's robot in its world, known only by its number. Each links to a visit page (`visit.html`, `GET /api/robot/seed/<seed>`) where anyone can look at that robot on a full stage; only its owner can talk to it:
 
 - **Radio:** built from 1930s audio gear. A walnut cathedral-radio cabinet for a chest with a cloth-and-brass speaker, vacuum tubes on bakelite shoulders, a VU meter, chest knobs, a tuning dial for a visor with slit eyes on it, a carrying handle, and tape reels fanned behind the head on a brass rail.
 - **Scrap:** battle-worn. Mismatched salvaged plates that no longer sit straight, welded and bolted patches, exposed cables, hazard stripes, one arm stripped to its frame with a claw and a wire that sparks, a snapped ear fin, a bent antenna, and one salvaged lens eye, cracked, that flickers.
 - **Armour:** the factory-fresh machine. Clean angular plates, a hexagonal chest window over the gears, a crest and a visor.
 - **Dome:** rounded and glossy, with pill eyes on a dark face, a round speaker in its chest and its gears under a glass dome on its head.
 
-**The world behind.** Every robot stands in a painted world (`wwwroot/worlds.js`) that fills the whole stage: deep space, lunar, alpine, red rock, open ocean, neon city or a holographic one, picked by the seed. Each world is painted on canvases in five layers (sky, far, middle, ground, and weather in front of the robot), sized to the stage's shape. `robot.js` fixes the layers to the camera and slides them by different amounts as you drag the robot round, which gives depth. The ray-traced idle portrait is off, since it cannot draw the painted layers.
+**The world behind.** Every robot stands in a painted world (`wwwroot/worlds.js`) that fills the whole stage, picked by the seed from twelve: deep space, lunar, alpine, red rock, open ocean, neon city, holographic, underwater, volcano, storm, desert night and a workshop. Each is painted on canvases in layers, sized to the stage's shape, which `robot.js` fixes to the camera and slides by different amounts as you drag the robot round.
+
+- **It lights the robot.** Each world sets the colours of the main light and the two edge lights (`LIGHTS`): magenta and cyan in the neon city, orange in red rock, a cycling rainbow in the holographic one.
+- **It moves.** A layer can carry motion (`canvas.fx`): clouds and traffic scroll, waves roll, fish swim, stars twinkle, lava and lamps pulse, nebula gas swells.
+- **It reacts.** City windows, auroras, lava and lamps brighten with Remy's voice; the sky dims while it thinks and stars streak past; lightning strikes in the storm on its own, and on a loud word elsewhere.
+- **Mirror ground.** In worlds with wet or polished ground (neon city, holographic, ocean, storm, workshop) the floor reflects the robot, on desktop only.
 
 **What a seed rolls** (`worlds.js`: `identity`, `rarity`, `rank`; `Robot.fs`: `temper`):
 
 - **A number** ("Remy No. 0412"), shown on a nameplate on the stage and in the gallery.
-- **Rarity.** About 60% of robots are common. Uncommon (1 in 4) get a rare sky: an aurora, a comet or twin moons. Rare (1 in 10) also get a chrome body, and Legendary (1 in 25) a gold one.
+- **Rarity**, kept gentle: about two robots in three roll something. Uncommon (1 in 3) get a rare sky: an aurora, a comet, twin moons, or lanterns where there is no sky. Rare (1 in 6) also get a chrome body, Legendary (1 in 10) a gold one, and Mythic (1 in 16) a black body with glowing molten seams that flow and pulse with its voice.
+- **Something carried** that changes its outline, for about three in four: a companion drone that orbits it, a jetpack whose flames follow its voice, a halo, a cape of cables or a pennant.
 - **Temperament:** grumpy, theatrical, shy, cheerful, deadpan or wistful. It is added to Claude's instructions for that account's replies, so robots differ in how they talk, not only in how they look.
+- **Idle life.** It looks about, follows your pointer (the shy one looks away), waves when you arrive, and now and then does something in character: the theatrical one bows, the grumpy one shakes its head, the wistful one looks up and sighs.
 - **Standing**, from the number of replies given (5, 20 and 50): each step adds a ring of light round the robot's feet.
 
 **The build reveal.** The first time a browser sees a signed-in account's robot, `robot.reveal()` fades the world up layer by layer and drops the parts into place, lowest first, while the page announces its number, rarity and temperament.
