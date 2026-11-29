@@ -254,7 +254,7 @@ let main args =
                     let onUsage = Usage.record (Some acct.Id) "reply" Agent.model
                     let extras : Agent.Extras =
                         { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id }
-                    let! reply = Agent.respond (Agent.systemPrompt + World.guidance) extras progress client lib wish embedQuery onUsage history body.message
+                    let! reply = Agent.respond (Agent.systemPrompt + World.guidance + Robot.temperGuidance (Robot.hash $"account:{acct.Id}")) extras progress client lib wish embedQuery onUsage history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []

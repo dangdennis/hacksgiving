@@ -26,7 +26,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { paintWorld, worldFor } from './worlds.js';
+import { paintWorld, worldFor, rarity, rank, MOTION, DAYLIT } from './worlds.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const STYLES = [{ key: 'radio', name: 'Radio' }, { key: 'scrap', name: 'Scrap' }, { key: 'armour', name: 'Armour' }, { key: 'dome', name: 'Dome' }];
@@ -926,7 +926,8 @@ export async function createRobot(container, spec, opts = {}) {
   const r = rng((spec.seed || 1) ^ (style === 'scrap' ? 0x5c4a9 : 0));
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const phone = matchMedia('(pointer: coarse)').matches;   // phones and tablets get lighter settings
+  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.5 : 2));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -961,7 +962,7 @@ export async function createRobot(container, spec, opts = {}) {
 
   // lights: warm key with soft shadows, a strong cool rim and a warm kicker for the edges
   const key = new THREE.DirectionalLight(0xfff1e0, 1.45); key.position.set(3, 5, 4); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;   // bias: no speckled self-shadowing
+  key.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;   // bias: no speckled self-shadowing
   key.shadow.camera.near = 1; key.shadow.camera.far = 15;
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4.5, bottom: -1 });
   const rim = new THREE.DirectionalLight(0x8fd0ff, 2.4); rim.position.set(-4, 3, -3);
@@ -974,17 +975,23 @@ export async function createRobot(container, spec, opts = {}) {
   scene.add(camera);
   const worldKey = opts.world || worldFor(spec.seed || 1), backdrop = [];
   let paintedAspect = 0;
+  // worlds with a sun follow the visitor's clock: full colour by day, warm at dawn and dusk, blue at night
+  const hour = new Date().getHours() + new Date().getMinutes() / 60;
+  const daylight = !DAYLIT[worldKey] || (hour >= 7.5 && hour < 16.5) ? new THREE.Color(1, 1, 1)
+    : (hour >= 5.5 && hour < 19.5) ? new THREE.Color(1, 0.84, 0.74) : new THREE.Color(0.42, 0.5, 0.8);
   function paintBackdrop(aspect) {
     for (const b of backdrop) { camera.remove(b.mesh); b.mesh.material.map.dispose(); b.mesh.material.dispose(); b.mesh.geometry.dispose(); }
     backdrop.length = 0; paintedAspect = aspect;
     const painted = paintWorld(worldKey, spec.seed || 1, aspect, false);
     [...painted.layers, painted.front].forEach((cv, i) => {
       const front = i === painted.layers.length, D = front ? 1.2 : 30 - i;
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+      if (front) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;   // the weather drifts (see frame)
       const span = 2 * D * Math.tan(THREE.MathUtils.degToRad(15)) * 1.12;   // a little larger than the view, so it can slide
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span * aspect, span), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: !front }));
       mesh.position.z = -D; mesh.renderOrder = front ? 20 : -20 + i; camera.add(mesh);
-      backdrop.push({ mesh, span, aspect, k: front ? 1 : [0.12, 0.35, 0.65, 1][i] });
+      mesh.material.color.copy(front ? new THREE.Color(1, 1, 1) : daylight);
+      backdrop.push({ mesh, span, aspect, front, k: front ? 1 : 0.12 + 0.88 * i / (painted.layers.length - 1) });
     });
   }
   paintBackdrop(w / h);
@@ -999,12 +1006,44 @@ export async function createRobot(container, spec, opts = {}) {
   const rig = BUILDERS[style]({ r, add, plate, spec, robot, t: rng(((spec.seed || 1) * 2654435761) >>> 0) });
   const { head, eyes, eyeMat, glowMat, arms, pistons, antenna, knobs, wheels } = rig;
   for (const arm of arms) arm.restY = arm.pauldron.position.y;
+
+  // a rare roll plates the whole body in gold or chrome
+  const roll = rarity(spec.seed || 1);
+  if (roll.finish) {
+    const tint = new THREE.Color(roll.finish === 'gold' ? 0xffc64a : 0xdfe6f0), done = new Set();
+    robot.traverse(o => {
+      const m = o.material;
+      if (!m || !m.isMeshStandardMaterial || done.has(m) || m.transparent || m.emissiveIntensity > 0.2 && m.emissive.getHex()) return;
+      done.add(m); m.color.lerp(tint, 0.88); m.metalness = 1; m.roughness = Math.min(m.roughness, roll.finish === 'gold' ? 0.28 : 0.16); m.envMapIntensity = 1.6;
+    });
+  }
+  // the build reveal: each top-level part sits in a holder that can drop it into place, lowest first
+  const parts = robot.children.slice().map(c => {
+    const y = new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).y, hold = new THREE.Group();
+    robot.add(hold); hold.add(c); return { hold, y };
+  }).sort((a, b) => a.y - b.y);
+  let revealAt = -1, revealDone = null;
+  // it grows with use: a ring of light round its feet for each step up in standing
+  const rings = [];
+  for (let i = 0; i < rank(spec.replies)[0]; i++) {
+    const c = rig.palette?.[i % (rig.palette.length || 1)] || [255, 170, 90];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.42 + i * 0.13, 0.012, 8, 96), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255), emissiveIntensity: 2.4 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; scene.add(ring); rings.push(ring);
+  }
+  // a shooting star crosses the sky when Remy starts to speak, and now and then on its own
+  const starTex = canvasTexture(128, (g, sz) => {
+    const gr = g.createLinearGradient(0, 0, sz, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.85, 'rgba(210,235,255,.9)'); gr.addColorStop(1, '#fff');
+    g.clearRect(0, 0, sz, sz); g.fillStyle = gr; g.beginPath(); g.moveTo(0, sz / 2); g.lineTo(sz, sz / 2 - 3); g.lineTo(sz, sz / 2 + 3); g.fill();
+  });
+  const star = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({ map: starTex, transparent: true, depthWrite: false, opacity: 0, blending: THREE.AdditiveBlending }));
+  star.position.z = -29.5; star.renderOrder = -19.5; star.rotation.z = -0.5; camera.add(star);
+  let starAt = -1, starFrom = [0, 0], nextStar = 6 + r() * 10, wasPlaying = false;
   const antennaRest = antenna.userData.z || 0;
 
   // bloom for the eyes, lights and glowing parts
   // The glow pass draws into its own buffer, which would skip the browser's edge smoothing and leave
   // jagged, crawling edges; a multisampled buffer keeps them smooth.
-  const smooth = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  const smooth = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 });
   const composer = new EffectComposer(renderer, smooth);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 1.0); composer.addPass(bloom);
@@ -1082,6 +1121,11 @@ export async function createRobot(container, spec, opts = {}) {
     } else if (canTrace && !busy && performance.now() - lastActive > 8000 && !document.hidden) {
       startTracing(); raf = requestAnimationFrame(frame); return;
     }
+    // nothing happening: draw every other frame (the world still drifts); off screen: draw nothing
+    if (offscreen || (!busy && revealAt < 0 && frames > 90 && performance.now() - lastActive > 1500 && (frames & 1))) { frames++; raf = requestAnimationFrame(frame); return; }
+    frames++;
+    if (frames === 30) measured = performance.now();
+    if (frames === 90 && (performance.now() - measured) / 60 > 30 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); resize(); }   // a slow device: draw fewer pixels
     const dt = Math.min(0.05, clock.getDelta()), T = clock.elapsedTime;
     const seg = playing ? current(audio.currentTime) : null;
     const g = seg?.kind === 'gesture' ? seg.gesture : null;
@@ -1156,6 +1200,28 @@ export async function createRobot(container, spec, opts = {}) {
 
     rig.extra({ T, dt, g, p, seg, lvl, voice, heard, lean, shift, power, listening, thinking, station, energy });
 
+    // the world: weather drifts, the rings breathe, a star crosses
+    const drift = MOTION[worldKey] || [0, 0];
+    for (const b of backdrop) if (b.front) { b.mesh.material.map.offset.x = (T * drift[0]) % 1; b.mesh.material.map.offset.y = (T * drift[1]) % 1; }
+    rings.forEach((ring, i) => { ring.material.emissiveIntensity = 1.8 + Math.sin(T * 1.6 + i * 1.3) * 0.7 + lvl * 3; });
+    if ((playing && !wasPlaying) || T > nextStar) { starAt = T; nextStar = T + 9 + Math.random() * 14; starFrom = [(Math.random() - 0.3) * 7, 3 + Math.random() * 2.5]; }
+    wasPlaying = playing;
+    if (starAt >= 0) {
+      const u = (T - starAt) / 0.8;
+      if (u >= 1) { starAt = -1; star.material.opacity = 0; }
+      else { star.position.x = starFrom[0] + u * 6; star.position.y = starFrom[1] - u * 3.3; star.material.opacity = Math.sin(u * Math.PI); }
+    }
+    if (revealAt === Infinity) { revealAt = T; shiftAt = T + 2.4; }
+    if (revealAt >= 0) {
+      const e = T - revealAt, step = Math.min(0.13, 1.7 / parts.length);
+      parts.forEach((part, i) => {
+        const u = Math.max(0, Math.min(1, (e - 0.7 - i * step) / 0.42)), back = 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2);   // lands with a small bounce
+        part.hold.visible = u > 0; part.hold.position.y = (1 - back) * 3.2;
+      });
+      const world = backdrop.filter(b => !b.front);
+      world.forEach((b, i) => { b.mesh.material.opacity = Math.max(0, Math.min(1, (e - i * 0.22) / 0.5)); });
+      if (e > 0.7 + parts.length * step + 0.5) { revealAt = -1; for (const part of parts) { part.hold.visible = true; part.hold.position.y = 0; } for (const b of backdrop) b.mesh.material.opacity = 1; revealDone?.(); }
+    }
     controls.update();
     const az = controls.getAzimuthalAngle() / 0.9, tilt = (controls.getPolarAngle() - Math.PI / 2) / 0.4;
     for (const b of backdrop) { b.mesh.position.x = az * 0.05 * b.k * b.span * b.aspect; b.mesh.position.y = Math.max(-1, Math.min(1, tilt)) * 0.05 * b.k * b.span; }
@@ -1166,7 +1232,8 @@ export async function createRobot(container, spec, opts = {}) {
   let shownOnce = false;
   let raf = requestAnimationFrame(frame);
 
-  let repaint = 0;
+  let repaint = 0, frames = 0, measured = 0, offscreen = false;
+  const seen = new IntersectionObserver(es => { offscreen = !es[0].isIntersecting; }); seen.observe(container);
   function resize() {
     const W = container.clientWidth, H = container.clientHeight; if (!W || !H) return;
     renderer.setSize(W, H); composer.setSize(W, H); fitCamera(W, H);
@@ -1201,6 +1268,15 @@ export async function createRobot(container, spec, opts = {}) {
     setThinking(on) { activity(); thinking = !!on; if (on) listening = false; },
     /** A picture of the robot as it stands (a PNG data URL), for share cards. */
     snapshot() { composer.render(); return renderer.domElement.toDataURL('image/png'); },
+    /** Build the robot in front of the visitor: the world fades up layer by layer and the parts drop into place. Resolves when it stands complete. */
+    reveal() {
+      for (const part of parts) part.hold.visible = false;
+      for (const b of backdrop) if (!b.front) b.mesh.material.opacity = 0;
+      revealAt = Infinity;   // starts on the next frame drawn (the clock may be stale if the page was in the background)
+      return new Promise(res => { revealDone = res; });
+    },
+    /** What this robot rolled (worlds.js): its rarity and the world it stands in. */
+    get rarity() { return roll; }, get world() { return worldKey; },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
     /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */
@@ -1209,7 +1285,7 @@ export async function createRobot(container, spec, opts = {}) {
     setStation(f) { station = f; },
     get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; },
     pause(on) { if (on) cancelAnimationFrame(raf); else raf = requestAnimationFrame(frame); },
-    dispose() { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
+    dispose() { cancelAnimationFrame(raf); ro.disconnect(); seen.disconnect(); controls.dispose(); tracer?.dispose?.(); renderer.dispose(); badge.remove(); },
   };
 }
 

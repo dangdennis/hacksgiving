@@ -24,6 +24,9 @@
   .bot .name { font:600 1.1rem/1.2 var(--display); display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
   .bot .name small { font:500 .72rem/1 ui-monospace, Menlo, monospace; color:var(--muted); }
   .bot .what { color:var(--muted); font-size:.84rem; margin-top:3px; }
+  .roll { font:600 .72rem/1.3 ui-sans-serif, system-ui, sans-serif; text-transform:uppercase; letter-spacing:.06em; margin-top:5px; }
+  .roll.uncommon { color:#5fd0c5; } .roll.rare { color:#cfd8e6; } .roll.legendary { color:#ffc64a; }
+  .bot.rare { border-color:#8b94a3; } .bot.legendary { border-color:#ffc64a; box-shadow:0 0 22px rgba(255,198,74,.25); }
   .you { color:var(--accent); font:600 .72rem/1 ui-sans-serif, system-ui, sans-serif; text-transform:uppercase; letter-spacing:.08em; }
   #studio { position:fixed; left:-9999px; top:0; width:560px; height:400px; }
 </style>
@@ -50,7 +53,7 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
   try {
-    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS }] = await Promise.all([import('/robot.js'), import('/worlds.js')]);
+    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank }] = await Promise.all([import('/robot.js'), import('/worlds.js')]);
     const data = await (await fetch('/api/robots')).json();
     const robots = data.robots.slice().sort((a, b) => (b.seed === data.mine) - (a.seed === data.mine));
     // the frames first, so the page has its shape; then each robot is built, photographed and put away, one at a time
@@ -59,7 +62,10 @@
       const tile = el('div', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
       const name = el('div', 'name'); name.append(el('span', null, 'Remy ' + id.call), el('small', null, id.freq + ' FM'));
       const voices = (spec.gears || []).length, taught = (spec.taught || []).length;
-      meta.append(name, el('div', 'what', `${BODY[styleFor(spec.seed)]} · ${WORLDS.find(w => w.key === world).name} · ${voices} voices` + (taught ? ` · ${taught} taught` : '')));
+      const roll = rarity(spec.seed);
+      meta.append(name, el('div', 'what', `${BODY[styleFor(spec.seed)]} · ${WORLDS.find(w => w.key === world).name} · ${spec.temper?.name || ''}`));
+      meta.append(el('div', 'what', `${rank(spec.replies)[1]} · ${voices} voices` + (taught ? ` · ${taught} taught` : '')));
+      if (roll.key !== 'common') { tile.classList.add(roll.key); meta.append(el('div', 'roll ' + roll.key, `${roll.name} · ${roll.perk} · ${roll.odds}`)); }
       if (mine) meta.append(el('div', 'you', 'yours'));
       tile.append(pic, meta); $('grid').append(tile);
       return { spec, tile, pic, world };
@@ -68,10 +74,21 @@
     if (!webglAvailable()) { for (const t of tiles) t.pic.textContent = 'needs WebGL to draw'; }
     else for (const t of tiles) {
       try {
-        const robot = await createRobot($('studio'), t.spec);
-        await new Promise(r => setTimeout(r, 150));
-        const img = new Image(); img.alt = ''; img.src = robot.snapshot(); await img.decode();
-        robot.dispose(); robot.renderer.forceContextLoss?.(); $('studio').replaceChildren();
+        // a picture already made in this browser is reused; otherwise the robot is built, photographed and put away
+        const key = `remy-pic-3-${t.spec.seed}-${rank(t.spec.replies)[0]}-${(t.spec.gears || []).length}-${(t.spec.taught || []).length}`;
+        const img = new Image(); img.alt = '';
+        let saved = null; try { saved = localStorage.getItem(key); } catch {}
+        if (saved) img.src = saved;
+        else {
+          const robot = await createRobot($('studio'), t.spec);
+          await new Promise(r => setTimeout(r, 150));
+          const shot = new Image(); shot.src = robot.snapshot(); await shot.decode();
+          robot.dispose(); robot.renderer.forceContextLoss?.(); $('studio').replaceChildren();
+          const c = document.createElement('canvas'); c.width = 560; c.height = 400; c.getContext('2d').drawImage(shot, 0, 0, 560, 400);
+          img.src = c.toDataURL('image/jpeg', 0.84);
+          try { localStorage.setItem(key, img.src); } catch {}
+        }
+        await img.decode();
         t.pic.replaceChildren(img);
       } catch (e) { console.warn('gallery', e); t.pic.textContent = 'could not draw this one'; }
     }

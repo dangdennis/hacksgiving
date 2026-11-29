@@ -94,6 +94,10 @@
   #learning { margin-top:18px; padding:12px 14px; border:1px dashed var(--line); border-radius:12px; font-size:.9rem; color:var(--muted); }
   #learning b { color:var(--fg); font-weight:600; } #learning .row { margin:2px 0; }
   .pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent2); margin-right:6px; animation:fadepulse .8s infinite alternate; }
+  .plate { position:absolute; left:18px; bottom:14px; z-index:2; display:flex; flex-direction:column; gap:2px; padding:7px 13px; border-radius:12px; background:rgba(10,11,15,.62); border:1px solid var(--line); backdrop-filter:blur(8px); font-size:.78rem; color:var(--muted); pointer-events:none; }
+  .plate b { font:600 1rem/1.15 var(--display); color:var(--fg); }
+  .plate.uncommon { border-color:#5fd0c5; } .plate.rare { border-color:#cfd8e6; box-shadow:0 0 18px rgba(207,216,230,.25); } .plate.legendary { border-color:#ffc64a; box-shadow:0 0 22px rgba(255,198,74,.4); } .plate.legendary b { color:#ffd77a; }
+  @media (max-width:520px) { .plate { left:50%; transform:translateX(-50%); bottom:6px; padding:4px 11px; flex-direction:row; gap:8px; align-items:baseline; white-space:nowrap; font-size:.66rem; max-width:94%; overflow:hidden; } .plate b { font-size:.82rem; } }
   @media (max-width:520px) { .orb { width:88px; height:88px; } .dock { gap:22px; } .stage-box { height:clamp(280px, 46dvh, calc(100dvh - 330px)); } .say { min-height:7em; } }
   @media (prefers-reduced-motion: reduce) { .orb { transition:none; transform:none; } .spoken, .acts, form.row, #history { animation:none; } }
 </style>
@@ -112,6 +116,7 @@
 
   <div class="stage-box">
     <div class="stage" id="stage"><div class="face" id="face" hidden><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div></div>
+    <div class="plate" id="plate" hidden></div>
   </div>
 
   <div class="wrap">
@@ -180,6 +185,19 @@
         robot?.dispose(); robot = await createRobot(stage, spec);
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
+        // who this is: call sign, what it rolled, its temperament and standing
+        const { identity, rarity, rank, WORLDS } = await import('/worlds.js');
+        const id = identity(spec.seed), roll = rarity(spec.seed), plate = $('plate');
+        const bits = [roll.key !== 'common' ? `${roll.name}${roll.perk ? ' · ' + roll.perk : ''}` : null, spec.temper?.name, rank(spec.replies)[1]].filter(Boolean);
+        plate.replaceChildren(el('b', null, `Remy ${id.call}`), el('span', null, `${id.freq} FM · ${bits.join(' · ')}`));
+        plate.className = 'plate ' + roll.key; plate.hidden = false;
+        // the first time this robot is seen in this browser, it is built in front of you
+        let met = true; try { met = !!localStorage.getItem('remy-met-' + spec.seed); localStorage.setItem('remy-met-' + spec.seed, '1'); } catch {}
+        if (!met && me?.signed_in && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const world = WORLDS.find(w => w.key === robot.world)?.name.toLowerCase();
+          if (state === 'idle' && !shown) $('spoken').textContent = `This is Remy ${id.call}, on ${id.freq} FM: ${roll.key === 'common' ? 'a' : roll.key === 'uncommon' ? 'an uncommon' : 'a ' + roll.name.toLowerCase()} ${spec.temper ? spec.temper.name.toLowerCase() + ' ' : ''}machine, built for you.`;
+          robot.reveal();
+        }
         const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => { hint.style.opacity = 0; setTimeout(() => hint.remove(), 700); }, 5000);
       } catch (e) { console.error('robot', e); $('stage').classList.add('plain'); }
       robotLoading = null;

@@ -15,6 +15,20 @@ let hash (s: string) =
     for ch in s do h <- (h ^^^ uint32 ch) * 16777619u
     int (h &&& 0x7fffffffu)
 
+/// Each robot is born with a temperament, picked by its seed: it colours how Claude words that robot's replies.
+let private tempers =
+    [| "grumpy", "Grumpy", "short, dry and a little put-upon; it grumbles mildly but always helps"
+       "theatrical", "Theatrical", "grand and dramatic; it loves a flourish, a big word and a line from the stage"
+       "shy", "Shy", "gentle, brief and a touch hesitant; it warms up as it goes"
+       "cheerful", "Cheerful", "bright and eager; it is delighted to be asked anything"
+       "deadpan", "Deadpan", "flat, literal and wry; it understates everything"
+       "wistful", "Wistful", "reflective and fond of old sayings; everything reminds it of something" |]
+let temper (seed: int) = let (k, n, _) = tempers[(seed / 7) % tempers.Length] in {| key = k; name = n |}
+/// A line for Claude's instructions when it speaks as the robot with this seed.
+let temperGuidance (seed: int) =
+    let (_, n, d) = tempers[(seed / 7) % tempers.Length]
+    $"\n\nThis particular Remy has its own temperament. It is {n.ToLowerInvariant()}: {d}. Let that colour the wording you choose and the voices you favour, but never at the cost of answering the question."
+
 /// A recording's colour on the robot (hue, 0-359).
 let hue (sourceId: string) = hash ("gear:" + sourceId) % 360
 
@@ -63,7 +77,9 @@ and private forId (lib: Library) (accountId: int64) =
             """SELECT DISTINCT lw.word FROM learned_words lw JOIN wish_askers wa ON wa.word = lw.word
                WHERE wa.account_id = $a ORDER BY lw.at DESC LIMIT 12"""
             [ "$a", box accountId ] (fun r -> r.GetString 0)
-    {| seed = hash $"account:{accountId}"; gears = gears lib used; taught = taught |}
+    let replies = Db.query con "SELECT COUNT(*) FROM conversations WHERE account_id = $a" [ "$a", box accountId ] (fun r -> r.GetInt32 0) |> List.head
+    let seed = hash $"account:{accountId}"
+    {| seed = seed; gears = gears lib used; taught = taught; replies = replies; temper = temper seed |}
 
 /// Every account's robot, for the gallery. No labels or codes: a robot is known only by its seed.
 let all (lib: Library) =
@@ -77,7 +93,8 @@ let forShare (lib: Library) (shareId: string) (timeline: Render.Segment' list) =
     let used =
         timeline |> List.filter (fun s -> s.Kind = "speech")
         |> List.groupBy _.Source |> List.map (fun (s, xs) -> s, xs |> List.sumBy (fun x -> x.End - x.Start))
-    {| seed = hash $"share:{shareId}"; gears = gears lib used; taught = List.empty<string> |}
+    let seed = hash $"share:{shareId}"
+    {| seed = seed; gears = gears lib used; taught = List.empty<string>; replies = 0; temper = temper seed |}
 
 /// Remember who wished for which words, so their robot can show what they taught Remy.
 let noteWishes (accountId: int64) (words: string list) =

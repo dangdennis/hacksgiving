@@ -24,6 +24,19 @@ Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated fro
 
 **The world behind.** Every robot stands in a painted world (`wwwroot/worlds.js`) that fills the whole stage: deep space, lunar, alpine, red rock, open ocean, neon city or a holographic one, picked by the seed. Each world is painted on canvases in five layers (sky, far, middle, ground, and weather in front of the robot), sized to the stage's shape. `robot.js` fixes the layers to the camera and slides them by different amounts as you drag the robot round, which gives depth. The ray-traced idle portrait is off, since it cannot draw the painted layers.
 
+**What a seed rolls** (`worlds.js`: `identity`, `rarity`, `rank`; `Robot.fs`: `temper`):
+
+- **Call sign and frequency**, shown on a nameplate on the stage and in the gallery.
+- **Rarity.** About 60% of robots are common. Uncommon (1 in 4) get a rare sky: an aurora, a comet or twin moons. Rare (1 in 10) also get a chrome body, and Legendary (1 in 25) a gold one.
+- **Temperament:** grumpy, theatrical, shy, cheerful, deadpan or wistful. It is added to Claude's instructions for that account's replies, so robots differ in how they talk, not only in how they look.
+- **Standing**, from the number of replies given (5, 20 and 50): each step adds a ring of light round the robot's feet.
+
+**The build reveal.** The first time a browser sees a signed-in account's robot, `robot.reveal()` fades the world up layer by layer and drops the parts into place, lowest first, while the page announces its call sign, rarity and temperament.
+
+**A living world.** The weather layer drifts (rain falls, snow and dust float), a shooting star crosses when Remy starts to speak and now and then on its own, and worlds with a sun follow the visitor's clock: warm at dawn and dusk, blue at night.
+
+**Rendering speed.** Phones get a lower pixel ratio, a smaller shadow map and lighter edge smoothing; an idle robot is drawn every other frame and not at all when scrolled off screen; a device that still draws slowly drops to one pixel per CSS pixel after the first second and a half. The gallery keeps each robot's picture in the browser, so only new or changed robots are built on a visit.
+
 **Every robot is its own.** The account's seed picks far more than a colour. Radio: the wood (six kinds), the bakelite and metal, the cabinet's width, height and arch, the speaker's style (bars, slats, rings or a sunburst), one to three tubes a shoulder, the meter's side and the number of knobs, the head's size and shape, round, bar or slit eyes, a handle, gramophone horn or pilot lamp on top, and a whip, rabbit-ears or loop aerial. Scrap: the paint and the plates from another machine, the build of the chest, a hex, diamond, octagon or round window, which arm is stripped bare, where the hazard stripes are, which eye is the salvaged lens (or two slits, or a visor), the crest, which ear fin is snapped, exhaust stacks, and where the patches are welded. The traits come from their own random stream, so a robot looks the same on every visit.
 
 **Kept steady.** The glow pass renders into a multisampled buffer so edges stay smooth, shadows are biased against speckle, and textures avoid fine detail that shimmers as the robot moves.

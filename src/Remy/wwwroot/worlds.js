@@ -363,10 +363,57 @@ const PAINT = {
 };
 
 /** The layers of one world, back to front, for a seed. */
+// rare skies: something extra overhead for the robots that rolled one
+const EXTRAS = {
+  aurora(g, r) {
+    g.globalCompositeOperation = 'lighter';
+    for (let band = 0; band < 3; band++) {
+      const hue = [140, 170, 285][band], y0 = LH * (0.08 + band * 0.07), ph = r() * 7, f = 0.004 + r() * 0.004;
+      for (let x = 0; x < LW; x += 6) {
+        const top = y0 + Math.sin(x * f + ph) * 40 + Math.sin(x * f * 2.7 + ph) * 14, len = 120 + Math.sin(x * 0.02 + ph * 2) * 50 + r() * 30;
+        const gr = g.createLinearGradient(0, top, 0, top + len);
+        gr.addColorStop(0, `hsla(${hue},95%,65%,0)`); gr.addColorStop(0.25, `hsla(${hue},95%,65%,.17)`); gr.addColorStop(1, `hsla(${hue + 40},95%,60%,0)`);
+        g.fillStyle = gr; g.fillRect(x, top, 7, len);
+      }
+    }
+  },
+  comet(g, r) {
+    const x = LW * (0.2 + r() * 0.25), y = LH * (0.14 + r() * 0.1), a = -0.5 - r() * 0.3, len = 300;
+    g.globalCompositeOperation = 'lighter';
+    g.save(); g.translate(x, y); g.rotate(a);
+    for (const [w, rgb, al] of [[26, '120,200,255', 0.35], [12, '200,235,255', 0.6]]) {
+      const gr = g.createLinearGradient(0, 0, len, 0); gr.addColorStop(0, `rgba(${rgb},${al})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = gr; g.beginPath(); g.moveTo(0, -w / 6); g.lineTo(len, -w); g.lineTo(len, w); g.lineTo(0, w / 6); g.fill();
+    }
+    g.restore(); glow(g, x, y, 46, '200,235,255', 0.9); glow(g, x, y, 12, '255,255,255', 1);
+  },
+  moons(g, r) {
+    planet(g, LW * 0.36, LH * 0.13, 30, '#ffe7c2', '#8a5a3c', null, r);
+    planet(g, LW * 0.44, LH * 0.2, 15, '#d9f0ff', '#3c5f8a', null, r);
+  },
+};
+
+/** The layers of one world, back to front, for a seed, painted to the stage's shape. */
 export function paintWorld(key, seed, aspect = 4 / 3, shadow = true) {
   LW = Math.round(LH * Math.max(0.7, Math.min(3.2, aspect))); shadows = shadow;
-  return PAINT[key](rng((seed ^ 0x77a1) >>> 0));
+  const world = PAINT[key](rng((seed ^ 0x77a1) >>> 0)), extra = rarity(seed).sky;
+  if (extra) world.layers.splice(1, 0, layer(g => EXTRAS[extra](g, rng((seed ^ 0x51f7) >>> 0))));
+  return world;
 }
+/** How the weather in front drifts (texture widths and heights a second), and whether the world has daylight to change. */
+export const MOTION = { nebula: [0.004, 0.002], lunar: [0.003, 0], alpine: [0.006, 0.035], canyon: [0.014, 0.002], ocean: [0.008, -0.006], neon: [-0.05, 0.55], prism: [0.004, 0.004] };
+export const DAYLIT = { alpine: true, canyon: true, ocean: true };
+
+/** What a seed rolled: most robots are common; a few get a rare sky, a chrome body or a gold one. */
+export function rarity(seed) {
+  const r = rng((seed >>> 0) ^ 0x9e3779b9), x = r() * 100, sky = ['aurora', 'comet', 'moons'][Math.floor(r() * 3)];
+  if (x < 4) return { key: 'legendary', name: 'Legendary', odds: '1 in 25', finish: 'gold', sky, perk: 'gold body' };
+  if (x < 14) return { key: 'rare', name: 'Rare', odds: '1 in 10', finish: 'chrome', sky, perk: 'chrome body' };
+  if (x < 40) return { key: 'uncommon', name: 'Uncommon', odds: '1 in 4', finish: null, sky, perk: { aurora: 'aurora', comet: 'comet', moons: 'twin moons' }[sky] };
+  return { key: 'common', name: 'Common', odds: null, finish: null, sky: null, perk: null };
+}
+/** A robot's standing, from how many replies it has given: [level 0-3, name]. */
+export function rank(replies = 0) { return replies >= 50 ? [3, 'Old hand'] : replies >= 20 ? [2, 'Veteran'] : replies >= 5 ? [1, 'Regular'] : [0, 'New on the air']; }
 export function worldFor(seed) { return WORLDS[((seed >>> 0) % 7919) % WORLDS.length].key; }
 
 /** What a seed is called: a station call sign, and a frequency. */
