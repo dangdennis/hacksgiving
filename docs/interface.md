@@ -36,7 +36,6 @@ Wood grain, speaker cloth, dial scales, wear and hazard stripes are painted on c
 - **Bolts:** words you wished for that Remy has since learned.
 - **Ears and dial needle:** turn with the radio dial.
 
-**Ray-traced idle portrait:** on desktop, after about 8 seconds with no audio, listening or dragging, the robot holds still and a GPU path tracer (three-gpu-pathtracer 0.0.23, loaded only then) renders the scene properly: glass refracts, the glowing eyes light the visor, and shadows soften. A path tracer's first passes are grainy, so the last real-time frame stays up until 60 samples have settled, and then the finished picture fades in and keeps refining to 400. Any click, drag or audio returns to real time.
 
 The splicer returns a timeline with every reply (what plays when, to within ~0.06 s), which is what the robot syncs to. Materials are physically based, lit by a studio environment with a cool rim light, a pool of light on the wall behind, and bloom on the eyes and glowing parts. Shared replies show the sharer's robot (`GET /api/robot/share/<id>`). Without WebGL, the page falls back to a simple face.
 
