@@ -65,6 +65,9 @@ for var in REMY_ANTHROPIC_BASE_URL REMY_TYPESAFE_BASE_URL; do
   [ -n "$val" ] && CONNECTOR_ENV="$CONNECTOR_ENV,$var=$val"
 done
 ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.dotnet,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1,REMY_PYTHON=$R/venv/bin/python,REMY_INGEST=$SRC/corpus/ingest.py"
+# Claude spending caps (src/Remy/Usage.fs): the whole app's daily total. Per-account, learner and
+# radio shares keep their defaults.
+ENV="$ENV,REMY_DAILY_USD=20"
 ENV="$ENV$CONNECTOR_ENV"
 # speech-to-text for voice input (keeps Whisper loaded; local only)
 sprite-env services delete remy-stt >/dev/null 2>&1 || true

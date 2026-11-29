@@ -213,7 +213,7 @@ Every Claude call, for replies, the learner and the radio, is recorded in the `u
 
 | Variable | Default | Budget |
 |---|---|---|
-| `REMY_DAILY_USD` | 5.00 | The whole app, per day |
+| `REMY_DAILY_USD` | 5.00 | The whole app, per day (the Sprite deploy sets it to 20, in `deploy/build-on-sprite.sh`) |
 | `REMY_USER_DAILY_USD` | 0.50 | Each account, per day (override per account with `invites.py budget`) |
 | `REMY_LEARNER_DAILY_USD` | 1.50 | The learner's share of the daily budget |
 | `REMY_RADIO_DAILY_USD` | 1.00 | Remy FM's news and show episodes (about $0.25 each, so about four a day; when it runs out, the last ones keep playing). Call-ins (about $0.08) count against the caller |
