@@ -177,7 +177,7 @@
     if (robotLoading) return robotLoading;
     robotLoading = (async () => {
       try {
-        const { createRobot, webglAvailable } = await import('/robot.js?v=5');
+        const { createRobot, webglAvailable } = await import('/robot.js?v=6');
         const stage = $('stage');
         if (!webglAvailable()) { stage.classList.add('plain'); $('face').hidden = false; return; }   // a simple face instead
         const spec = await (await fetch('/api/robot')).json();
@@ -186,7 +186,7 @@
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
         // who this is: its number, what it rolled, its temperament and standing
-        const { identity, rarity, rank, WORLDS } = await import('/worlds.js?v=5');
+        const { identity, rarity, rank, WORLDS } = await import('/worlds.js?v=6');
         const id = identity(spec.seed), roll = rarity(spec.seed), plate = $('plate');
         const bits = [roll.key !== 'common' ? `${roll.name}${roll.perk ? ' · ' + roll.perk : ''}` : null, robot.kit?.name, spec.temper?.name, rank(spec.replies)[1]].filter(Boolean);
         plate.replaceChildren(el('b', null, id.name), el('span', null, bits.join(' · ')));

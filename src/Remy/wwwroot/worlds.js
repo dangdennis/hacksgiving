@@ -21,7 +21,7 @@ function rng(seed) {
  *  bob [x, y, speed], pulse [depth, speed] of its brightness, hue (colour cycling speed), breathe (slow swell),
  *  voice (brightens with Remy's voice), flash (lit by lightning), bolt (only seen in a lightning flash). */
 function layer(draw, fx = null) { const c = document.createElement('canvas'); c.width = LW; c.height = LH; const g = c.getContext('2d', { willReadFrequently: true }); draw(g); nocturne(g); c.fx = fx; return c; }
-/** The house look: light on black. A painted layer keeps its shapes, but only its brightest parts stay lit, nearly white, with a trace of their colour. */
+/** The house look: light on black. A painted layer keeps its shapes, but only its brightest parts stay lit, in strong colour. */
 function nocturne(g) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   const img = g.getImageData(0, 0, LW, LH), d = img.data;
@@ -29,8 +29,9 @@ function nocturne(g) {
     if (!d[i + 3]) continue;
     const r = d[i], gr = d[i + 1], b = d[i + 2], l = (r * 0.299 + gr * 0.587 + b * 0.114) / 255;
     if (l <= 0) continue;
-    const v = Math.pow(l, 2.3) * 0.78, k = v / l * 0.22, grey = v * 255 * 0.78;
-    d[i] = grey + r * k; d[i + 1] = grey + gr * k; d[i + 2] = grey + b * k;
+    // dark stays dark (a steep curve), and what is lit keeps its colour, pushed further from grey
+    const v = Math.pow(l, 2.1), k = v / l, sat = 1.9, L = l * 255;
+    d[i] = Math.max(0, Math.min(255, (L + (r - L) * sat) * k)); d[i + 1] = Math.max(0, Math.min(255, (L + (gr - L) * sat) * k)); d[i + 2] = Math.max(0, Math.min(255, (L + (b - L) * sat) * k));
   }
   g.putImageData(img, 0, 0);
 }
