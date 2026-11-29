@@ -32,7 +32,7 @@
   .eyes { display:flex; gap:16px; } .eye { width:22px; height:8px; border-radius:2px; background:#7fe7ff; }
   /* which body Remy wears */
   .bodies { position:absolute; left:18px; bottom:16px; z-index:2; display:flex; padding:3px; border-radius:999px; background:rgba(20,22,28,.7); border:1px solid var(--line); backdrop-filter:blur(8px); }
-  .bodies button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:.82rem; padding:5px 13px; border-radius:999px; cursor:pointer; transition:background .2s, color .2s; }
+  .bodies button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:.82rem; padding:5px 11px; border-radius:999px; cursor:pointer; transition:background .2s, color .2s; }
   .bodies button[aria-pressed="true"] { background:var(--fg); color:#14151a; }
 
   /* what was said */
@@ -185,11 +185,11 @@
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
         const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => { hint.style.opacity = 0; setTimeout(() => hint.remove(), 700); }, 5000);
-        // two bodies to switch between; the choice stays in this browser
+        // four bodies to switch between; the choice stays in this browser
         const bodies = $('bodies'); bodies.replaceChildren(); bodies.hidden = false;
         for (const st of STYLES) {
-          const b = el('button', null, st.name); b.type = 'button'; b.setAttribute('aria-pressed', String(st.key === getStyle()));
-          b.addEventListener('click', () => { if (st.key === getStyle()) return; setStyle(st.key); robotLoading = null; loadRobot(); });
+          const b = el('button', null, st.name); b.type = 'button'; b.setAttribute('aria-pressed', String(st.key === robot.style));
+          b.addEventListener('click', () => { if (st.key === robot.style) return; setStyle(st.key); robotLoading = null; loadRobot(); });
           bodies.append(b);
         }
       } catch (e) { console.error('robot', e); $('stage').classList.add('plain'); }

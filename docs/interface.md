@@ -15,10 +15,12 @@ Every reply plays through one audio element, which the first tap unlocks with a 
 
 ## Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in **two bodies** you switch between on the stage (the choice is kept in the browser, and the radio hosts and shared replies use it too):
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in **four bodies**. The seed picks the one an account starts with, and a switch on the stage changes it (the choice is kept in the browser, and the radio hosts and shared replies use it too):
 
 - **Radio:** built from 1930s audio gear. A walnut cathedral-radio cabinet for a chest with a cloth-and-brass speaker, vacuum tubes on bakelite shoulders, a VU meter, chest knobs, a tuning dial for a visor with slit eyes on it, a carrying handle, and tape reels fanned behind the head on a brass rail.
 - **Scrap:** battle-worn. Mismatched salvaged plates that no longer sit straight, welded and bolted patches, exposed cables, hazard stripes, one arm stripped to its frame with a claw and a wire that sparks, a snapped ear fin, a bent antenna, and one salvaged lens eye, cracked, that flickers.
+- **Armour:** the factory-fresh machine. Clean angular plates, a hexagonal chest window over the gears, a crest and a visor.
+- **Dome:** rounded and glossy, with pill eyes on a dark face, a round speaker in its chest and its gears under a glass dome on its head.
 
 **Every robot is its own.** The account's seed picks far more than a colour. Radio: the wood (six kinds), the bakelite and metal, the cabinet's width, height and arch, the speaker's style (bars, slats, rings or a sunburst), one to three tubes a shoulder, the meter's side and the number of knobs, the head's size and shape, round, bar or slit eyes, a handle, gramophone horn or pilot lamp on top, and a whip, rabbit-ears or loop aerial. Scrap: the paint and the plates from another machine, the build of the chest, a hex, diamond, octagon or round window, which arm is stripped bare, where the hazard stripes are, which eye is the salvaged lens (or two slits, or a visor), the crest, which ear fin is snapped, exhaust stacks, and where the patches are welded. The traits come from their own random stream, so a robot looks the same on every visit.
 

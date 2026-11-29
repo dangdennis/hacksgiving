@@ -10,7 +10,7 @@ Built for [Fly.io Hacksgiving](https://fly.io/hacksgiving/). Written in F#, runn
 - **Listens.** Tap the orb and speak; Whisper transcribes you on the Sprite.
 - **Finds things out.** Web search, weather, time, Wikipedia, headlines, arithmetic, and notes it keeps about you.
 - **Learns.** Missing words go on a wishlist; Remy finds a LibriVox chapter that has them and transcribes it. Words no recording has are built from pieces of other words and kept only if speech models agree on what they say.
-- **Has a body.** Each invite code gets its own 3D robot, in two switchable bodies (Radio and Scrap). TypeSafe AI sets its mood.
+- **Has a body.** Each invite code gets its own 3D robot, in one of four switchable bodies (Radio, Scrap, Armour, Dome). TypeSafe AI sets its mood.
 - **Broadcasts.** Remy FM reads the news in old voices and hosts a call-in show between two arguing robots.
 
 ## Run it
