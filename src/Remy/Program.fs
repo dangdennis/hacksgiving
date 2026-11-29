@@ -15,7 +15,6 @@ open Remy.Corpus
 type AskIn = { message: string; session_id: string; progress_id: string }
 
 [<CLIMutable>]
-[<CLIMutable>]
 type SignInIn = { code: string; name: string; password: string }
 
 [<CLIMutable>]
