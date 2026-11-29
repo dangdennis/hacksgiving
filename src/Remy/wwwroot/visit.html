@@ -62,7 +62,6 @@
       if (voices.length) about.append(el('p', null, 'Speaks with: ' + voices.slice(0, 5).join(', ') + (voices.length > 5 ? ` and ${voices.length - 5} more` : '') + '.'));
       if (taught.length) about.append(el('p', null, 'Words it was taught: ' + taught.slice(0, 8).join(', ') + '.'));
       if (mine) { const go = el('a', 'go', 'This one is yours: talk to it'); go.href = '/'; about.append(go); }
-      else about.append(el('p', null, 'You can look, and drag it round. Only its owner can talk to it.'));
       const back = el('p'); const link = el('a', 'back', 'Back to the gallery'); link.href = '/gallery.html'; back.append(link); about.append(back);
       if (webglAvailable()) { $('box').hidden = false; await createRobot($('stage'), spec); }
     }

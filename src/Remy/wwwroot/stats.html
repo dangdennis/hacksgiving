@@ -51,28 +51,24 @@
 <nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/gallery.html">Gallery</a><a href="/stats.html" aria-current="page">Library</a><a href="/faq.html">FAQ</a></nav>
 <main>
   <h1>Remy's library</h1>
-  <p class="sub">Is there enough audio yet? Three ways to tell. This page refreshes every minute.</p>
   <p class="sub">Words no recording has are built from pieces and examined: see the <a href="/words.html">word forge</a>.</p>
 
   <div class="tiles" id="library"></div>
 
   <h2>Claude spend today</h2>
-  <p class="note">Every reply and every learning job calls Claude, so Remy keeps a daily budget. Costs are estimates at list prices.</p>
   <div class="tiles" id="spend"></div>
 
   <h2>1. Coverage of everyday English</h2>
-  <p class="note">How many of the most common English words Remy can say. The list comes from modern text, so some words, like "video", will never be in pre-1930 recordings.</p>
   <div class="meters" id="coverage"></div>
   <p class="note" style="margin-top:12px">Common words Remy still can't say:</p>
   <div class="chips" id="missing"></div>
   <div class="status" id="proactive"></div>
 
   <h2>2. How hard Claude works per reply</h2>
-  <p class="note" id="effort-note">Over Remy's recent replies. When most replies work on the first try with few single-word clips, the library is big enough for conversation.</p>
+  <p class="note" id="effort-note"></p>
   <div class="tiles" id="effort"></div>
 
   <h2>3. New words per learned chapter</h2>
-  <p class="note">Each chapter Remy learns adds fewer new words. When chapters add only a handful, more audio helps little.</p>
   <div class="tablewrap" id="chapters"></div>
 </main>
 <script>
@@ -129,9 +125,7 @@
     }
 
     const e = d.effort;
-    $('effort-note').textContent = e.replies
-      ? `Over Remy's last ${fmt(e.replies)} spoken repl${e.replies === 1 ? 'y' : 'ies'} (${fmt(e.total_replies)} in total). When most replies work on the first try with few single-word clips, the library is big enough for conversation.`
-      : 'No replies measured yet. Ask Remy something!';
+    $('effort-note').textContent = e.replies ? `Last ${fmt(e.replies)} spoken repl${e.replies === 1 ? 'y' : 'ies'} (${fmt(e.total_replies)} in total).` : 'No replies measured yet.';
     $('effort').replaceChildren(
       tile('First try', pct(e.first_try_share), "replies whose first draft had every word"),
       tile('Attempts per reply', e.attempts_avg ?? '–', 'phrase checks before it worked'),

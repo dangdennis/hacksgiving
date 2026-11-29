@@ -27,7 +27,6 @@
   .stage.plain::before { display:none; }
   .stage canvas { cursor:grab; }
   .stage-box::after { content:''; position:absolute; left:0; right:0; bottom:0; height:90px; pointer-events:none; background:linear-gradient(to bottom, transparent, var(--bg)); }
-  .stage-hint { position:absolute; right:18px; bottom:20px; color:#7d828e; font-size:.75rem; pointer-events:none; z-index:1; transition:opacity .6s; }
   .face { position:absolute; inset:0; margin:auto; width:96px; height:96px; border-radius:22px; background:#1d2027; border:2px solid #343844; display:grid; place-items:center; }
   .eyes { display:flex; gap:16px; } .eye { width:22px; height:8px; border-radius:2px; background:#7fe7ff; }
   /* which body Remy wears */
@@ -198,7 +197,6 @@
           if (state === 'idle' && !shown) $('spoken').textContent = `This is ${id.name}: ${roll.key === 'common' ? 'a' : roll.key === 'uncommon' ? 'an uncommon' : 'a ' + roll.name.toLowerCase()} ${spec.temper ? spec.temper.name.toLowerCase() + ' ' : ''}machine, built for you.`;
           robot.reveal();
         }
-        const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => { hint.style.opacity = 0; setTimeout(() => hint.remove(), 700); }, 5000);
       } catch (e) { console.error('robot', e); $('stage').classList.add('plain'); }
       robotLoading = null;
     })();
