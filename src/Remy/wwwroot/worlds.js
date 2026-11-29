@@ -20,7 +20,20 @@ function rng(seed) {
 /** One painted layer. `fx` says how robot.js moves it: scroll [x, y] (widths a second; the layer must tile),
  *  bob [x, y, speed], pulse [depth, speed] of its brightness, hue (colour cycling speed), breathe (slow swell),
  *  voice (brightens with Remy's voice), flash (lit by lightning), bolt (only seen in a lightning flash). */
-function layer(draw, fx = null) { const c = document.createElement('canvas'); c.width = LW; c.height = LH; draw(c.getContext('2d')); c.fx = fx; return c; }
+function layer(draw, fx = null) { const c = document.createElement('canvas'); c.width = LW; c.height = LH; const g = c.getContext('2d', { willReadFrequently: true }); draw(g); nocturne(g); c.fx = fx; return c; }
+/** The house look: light on black. A painted layer keeps its shapes, but only its brightest parts stay lit, nearly white, with a trace of their colour. */
+function nocturne(g) {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const img = g.getImageData(0, 0, LW, LH), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const r = d[i], gr = d[i + 1], b = d[i + 2], l = (r * 0.299 + gr * 0.587 + b * 0.114) / 255;
+    if (l <= 0) continue;
+    const v = Math.pow(l, 2.3) * 0.78, k = v / l * 0.22, grey = v * 255 * 0.78;
+    d[i] = grey + r * k; d[i + 1] = grey + gr * k; d[i + 2] = grey + b * k;
+  }
+  g.putImageData(img, 0, 0);
+}
 /** Draw the same thing three times, a layer's width apart, so the layer can scroll sideways without a seam. */
 function tiled(g, seed, draw) { for (const dx of [-LW, 0, LW]) { g.save(); g.translate(dx, 0); draw(rng(seed)); g.restore(); } }
 const drift = (seed, y0, y1, rgb, alpha, speed = 0.006, n = 5) => layer(g => tiled(g, seed, r => clouds(g, r, n, y0, y1, rgb, alpha)), { scroll: [speed, 0] });
@@ -570,7 +583,7 @@ export function paintWorld(key, seed, aspect = 4 / 3, shadow = true) {
 export const MOTION = { nebula: [0.004, 0.002], lunar: [0.003, 0], alpine: [0.006, 0.035], canyon: [0.014, 0.002], ocean: [0.008, -0.006], neon: [-0.05, 0.55], prism: [0.004, 0.004],
   reef: [0.004, -0.05], volcano: [0.012, -0.07], storm: [-0.14, 0.95], dunes: [0.02, 0.002], workshop: [0.004, -0.006] };
 /** Worlds with a sun, which follow the visitor's clock. */
-export const DAYLIT = { alpine: true, canyon: true, ocean: true };
+export const DAYLIT = {};   // every world is a night scene now
 /** How each world lights the robot: [colour, strength] for the main light, the two edge lights, and how much the surroundings light it. `cycle`: the edge lights run through the rainbow. */
 export const LIGHTS = {
   nebula: { key: [0xcfd8ff, 1.2], rim: [0xff5ad0, 2.6], rim2: [0x4ad0ff, 1.5] }, lunar: { key: [0xffffff, 1.8], rim: [0x6fa8ff, 1.5], rim2: [0x9fb4d8, 0.4], env: 0.28 },

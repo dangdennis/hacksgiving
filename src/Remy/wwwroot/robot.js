@@ -27,7 +27,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { paintWorld, worldFor, rarity, rank, kit, MOTION, DAYLIT, LIGHTS, REFLECT } from './worlds.js?v=4';
+import { paintWorld, worldFor, rarity, rank, kit, MOTION, DAYLIT, LIGHTS, REFLECT } from './worlds.js?v=5';
 
 // wet streets, water and polished floors mirror the robot: only the robot (the painted world shows through), fading with distance
 const MIRROR = {
@@ -1005,9 +1005,11 @@ export async function createRobot(container, spec, opts = {}) {
   paintBackdrop(w / h);
   // the world lights the robot: its own colours on the main light and the two edge lights
   const lit = LIGHTS[worldKey] || LIGHTS.alpine, night = daylight.r < 0.6 ? 0.6 : 1;
-  key.color.setHex(lit.key[0]); key.intensity = lit.key[1] * night; rim.color.setHex(lit.rim[0]); rim.intensity = lit.rim[1]; rim2.color.setHex(lit.rim2[0]); rim2.intensity = lit.rim2[1];
+  // light on black: little light from the front, so the body falls into shadow; the two edge lights draw its outline, mostly white with a trace of the world's colour
+  const white = new THREE.Color(0xffffff);
+  key.color.setHex(0xffffff); key.intensity = 0.5; rim.color.setHex(lit.rim[0]).lerp(white, 0.6); rim.intensity = 2.6; rim2.color.setHex(lit.rim2[0]).lerp(white, 0.6); rim2.intensity = 1.5;
+  scene.environmentIntensity = 0.22;
   if (night < 1) rim.color.lerp(new THREE.Color(0x6f8cff), 0.5);
-  if (lit.env) scene.environmentIntensity = lit.env;
   const keyBase = key.intensity, stormy = worldKey === 'storm', indoors = worldKey === 'reef' || worldKey === 'workshop';
   let flash = 0, nextFlash = 3 + Math.random() * 5, flashOK = 0, dim = 1;
   // a mirror on the ground, where the world's ground would have one (not on phones: it draws the robot twice)
@@ -1102,6 +1104,17 @@ export async function createRobot(container, spec, opts = {}) {
       done.add(m); m.color.lerp(tint, 0.88); m.metalness = 1; m.roughness = Math.min(m.roughness, roll.finish === 'gold' ? 0.28 : 0.16); m.envMapIntensity = 1.6;
     });
   }
+  // light on black: the body goes dark and every hard edge is drawn as a thin line of light. Its glowing parts keep the robot's own colour.
+  const lineCol = roll.finish === 'gold' ? new THREE.Color(1.5, 1.1, 0.5) : roll.finish === 'molten' ? new THREE.Color(1.5, 0.6, 0.25) : roll.finish === 'chrome' ? new THREE.Color(1.5, 1.6, 1.8) : new THREE.Color(1.05, 1.05, 1.1);
+  const lineMat = new THREE.LineBasicMaterial({ color: lineCol, transparent: true, opacity: roll.finish ? 0.85 : 0.6 });
+  const dark = new Set(), meshes = [];
+  robot.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
+    const m = o.material; if (!m || !m.isMeshStandardMaterial || m.transparent || m.emissiveIntensity > 0.2 && m.emissive.getHex()) continue;
+    if (!dark.has(m)) { dark.add(m); if (!roll.finish) { m.color.lerp(new THREE.Color(0x0c0d10), 0.82); m.metalness = Math.max(m.metalness, 0.55); m.roughness = Math.min(m.roughness, 0.5); } }
+    const lines = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), lineMat); lines.raycast = () => {}; o.add(lines);
+  }
+
   // the build reveal: each top-level part sits in a holder that can drop it into place, lowest first
   const parts = robot.children.slice().map(c => {
     const y = new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).y, hold = new THREE.Group();
@@ -1136,7 +1149,7 @@ export async function createRobot(container, spec, opts = {}) {
   const smooth = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 });
   const composer = new EffectComposer(renderer, smooth);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 1.0); composer.addPass(bloom);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.45, 0.5, 0.95); composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
   // ---------- ray-traced idle portrait ----------
@@ -1339,7 +1352,7 @@ export async function createRobot(container, spec, opts = {}) {
     if ((stormy && T > nextFlash) || (lvl > 0.7 && T > flashOK && !indoors)) { flash = 1; nextFlash = T + 3 + Math.random() * 7; flashOK = T + 3; }
     flash *= Math.exp(-dt * (flash > 0.5 && Math.random() < 0.2 ? 0 : 6));
     key.intensity = keyBase * (1 + flash * 1.4);
-    if (lit.cycle) { rim.color.setHSL((T * 0.07) % 1, 1, 0.6); rim2.color.setHSL((T * 0.07 + 0.5) % 1, 1, 0.6); }
+    if (lit.cycle) { rim.color.setHSL((T * 0.07) % 1, 0.5, 0.75); rim2.color.setHSL((T * 0.07 + 0.5) % 1, 0.5, 0.75); }
     for (const b of backdrop) {
       const fx = b.fx, mat = b.mesh.material; let x = az * 0.05 * b.k * b.span * b.aspect, y = Math.max(-1, Math.min(1, tilt)) * 0.05 * b.k * b.span;
       if (!b.front) {

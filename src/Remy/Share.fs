@@ -95,7 +95,7 @@ let page (origin: string) (s: Shared) =
 <meta name="theme-color" content="#010203">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/remy.css">
 <style>
   .topnav { position:absolute; top:0; left:0; right:0; z-index:3; max-width:none; }
@@ -159,7 +159,7 @@ let page (origin: string) (s: Shared) =
     [...line.children].forEach((c, k) => { c.classList.toggle('on', k === i); if (i >= 0) c.classList.toggle('done', k < i); });
   });
   try {
-    const { createRobot, webglAvailable } = await import('/robot.js?v=4');
+    const { createRobot, webglAvailable } = await import('/robot.js?v=5');
     if (webglAvailable()) {
       const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
       timeline = d.timeline; mood = d.mood;
