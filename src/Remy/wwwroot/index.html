@@ -31,8 +31,6 @@
   .face { position:absolute; inset:0; margin:auto; width:96px; height:96px; border-radius:22px; background:#1d2027; border:2px solid #343844; display:grid; place-items:center; }
   .eyes { display:flex; gap:16px; } .eye { width:22px; height:8px; border-radius:2px; background:#7fe7ff; }
   /* which body Remy wears */
-  .cardbtn { position:absolute; right:18px; bottom:16px; z-index:2; font:inherit; font-size:.82rem; cursor:pointer; padding:8px 14px; border-radius:999px; color:var(--fg); background:rgba(20,22,28,.7); border:1px solid var(--line); backdrop-filter:blur(8px); }
-  .cardbtn:hover { border-color:var(--muted); }
 
   /* what was said */
   .say { text-align:center; padding:2px 0 0; min-height:8.2em; }
@@ -114,7 +112,6 @@
 
   <div class="stage-box">
     <div class="stage" id="stage"><div class="face" id="face" hidden><div class="eyes"><div class="eye"></div><div class="eye"></div></div></div></div>
-    <button class="cardbtn" id="cardBtn" hidden title="See this Remy as a trading card">Card</button>
   </div>
 
   <div class="wrap">
@@ -184,8 +181,6 @@
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
         const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => { hint.style.opacity = 0; setTimeout(() => hint.remove(), 700); }, 5000);
-        $('cardBtn').hidden = false;
-        $('cardBtn').onclick = async () => { const { openCard } = await import('/card.js'); if (robot) openCard({ robot, spec }); };
       } catch (e) { console.error('robot', e); $('stage').classList.add('plain'); }
       robotLoading = null;
     })();

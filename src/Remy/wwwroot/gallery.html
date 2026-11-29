@@ -15,17 +15,17 @@
   h1 { margin:0 0 4px; }
   .sub { color:var(--muted); margin:0 0 18px; font-size:.92rem; max-width:60ch; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; }
-  .bot { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; padding:0; color:inherit; font:inherit; text-align:left; cursor:pointer; transition:transform .15s, border-color .15s; }
+  .bot { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; transition:transform .15s, border-color .15s; }
   .bot:hover, .bot:focus-visible { transform:translateY(-2px); border-color:var(--muted); }
   .bot.mine { border-color:var(--accent); }
   .bot .pic { aspect-ratio:7/5; background:#07080c; display:grid; place-items:center; color:var(--muted); font-size:.85rem; }
-  .bot .pic canvas { width:100%; height:auto; aspect-ratio:7/5; display:block; align-self:start; }
+  .bot .pic img { width:100%; height:auto; aspect-ratio:7/5; display:block; align-self:start; }
   .bot .meta { padding:10px 12px 12px; }
   .bot .name { font:600 1.1rem/1.2 var(--display); display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
   .bot .name small { font:500 .72rem/1 ui-monospace, Menlo, monospace; color:var(--muted); }
   .bot .what { color:var(--muted); font-size:.84rem; margin-top:3px; }
   .you { color:var(--accent); font:600 .72rem/1 ui-sans-serif, system-ui, sans-serif; text-transform:uppercase; letter-spacing:.08em; }
-  #studio { position:fixed; left:-9999px; top:0; width:520px; height:560px; }
+  #studio { position:fixed; left:-9999px; top:0; width:560px; height:400px; }
 </style>
 <script type="importmap">
   { "imports": {
@@ -40,7 +40,7 @@
 <nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/gallery.html" aria-current="page">Gallery</a><a href="/stats.html">Library</a><a href="/faq.html">FAQ</a></nav>
 <main>
   <h1>The gallery</h1>
-  <p class="sub">Every invite code builds its own Remy: one of four bodies, its own parts and paint, and a world to stand in. Here is every one built so far. Tap one to see its card.</p>
+  <p class="sub">Every invite code builds its own Remy: one of four bodies, its own parts and paint, and a world to stand in. Here is every one built so far.</p>
   <div class="grid" id="grid"></div>
   <p class="sub" id="note" hidden></p>
 </main>
@@ -50,13 +50,13 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
   try {
-    const [{ createRobot, webglAvailable, styleFor }, { identity, scene, worldFor, WORLDS, openCard }] = await Promise.all([import('/robot.js'), import('/card.js')]);
+    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS }] = await Promise.all([import('/robot.js'), import('/worlds.js')]);
     const data = await (await fetch('/api/robots')).json();
     const robots = data.robots.slice().sort((a, b) => (b.seed === data.mine) - (a.seed === data.mine));
     // the frames first, so the page has its shape; then each robot is built, photographed and put away, one at a time
     const tiles = robots.map(spec => {
       const id = identity(spec.seed), world = worldFor(spec.seed), mine = spec.seed === data.mine;
-      const tile = el('button', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
+      const tile = el('div', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
       const name = el('div', 'name'); name.append(el('span', null, 'Remy ' + id.call), el('small', null, id.freq + ' FM'));
       const voices = (spec.gears || []).length, taught = (spec.taught || []).length;
       meta.append(name, el('div', 'what', `${BODY[styleFor(spec.seed)]} · ${WORLDS.find(w => w.key === world).name} · ${voices} voices` + (taught ? ` · ${taught} taught` : '')));
@@ -68,12 +68,11 @@
     if (!webglAvailable()) { for (const t of tiles) t.pic.textContent = 'needs WebGL to draw'; }
     else for (const t of tiles) {
       try {
-        const robot = await createRobot($('studio'), t.spec, { portrait: false });
-        await new Promise(r => setTimeout(r, 120));
-        const cut = robot.cutout(), still = { style: robot.style, palette: robot.palette, cutout: () => cut };
+        const robot = await createRobot($('studio'), t.spec);
+        await new Promise(r => setTimeout(r, 150));
+        const img = new Image(); img.alt = ''; img.src = robot.snapshot(); await img.decode();
         robot.dispose(); robot.renderer.forceContextLoss?.(); $('studio').replaceChildren();
-        t.pic.replaceChildren(scene(t.world, t.spec.seed, cut));
-        t.tile.onclick = () => openCard({ robot: still, spec: t.spec, fixed: true });
+        t.pic.replaceChildren(img);
       } catch (e) { console.warn('gallery', e); t.pic.textContent = 'could not draw this one'; }
     }
   } catch (e) { console.error(e); $('note').hidden = false; $('note').textContent = 'The gallery could not load. Try again in a moment.'; }

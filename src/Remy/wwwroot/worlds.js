@@ -1,17 +1,16 @@
-// Remy's trading card: this account's robot, cut out and stood in a painted world, inside a
-// card frame with a holographic foil that shifts as the card tilts.
-// The world is painted here, on canvases, in layers (sky, far, middle, ground, and weather in
-// front of the robot); the layers slide by different amounts as the card tilts, which gives depth.
-// Everything is seeded, so a robot's card is the same on every visit.
+// The worlds Remy stands in: deep space, the Moon, mountains, red rock, open ocean, a neon city
+// and a holographic one. Each is painted here, on canvases, in layers (sky, far, middle, ground,
+// and weather in front of the robot); robot.js hangs the layers behind the robot and slides them
+// by different amounts as the view turns, which gives depth. Everything is seeded, so a robot's
+// world is the same on every visit.
 
-const LW = 880, LH = 660;   // each layer, in pixels (the art window is 4:3)
+let LW = 880; const LH = 660;   // each layer, in pixels; the width follows the stage's shape
+let shadows = true;
 
 export const WORLDS = [
   { key: 'nebula', name: 'Deep space' }, { key: 'lunar', name: 'Lunar' }, { key: 'alpine', name: 'Alpine' },
   { key: 'canyon', name: 'Red rock' }, { key: 'ocean', name: 'Open ocean' }, { key: 'neon', name: 'Neon city' },
   { key: 'prism', name: 'Holo foil' }];
-const FOILS = [{ key: 'prism', name: 'Prism' }, { key: 'lattice', name: 'Lattice' }, { key: 'stardust', name: 'Stardust' }];
-const WORLD_KEY = 'remy-world';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -62,6 +61,7 @@ function edge(g, pts, colour, width = 2, alpha = 1) {
 }
 /** The robot's shadow on the ground it stands on. */
 function shadow(g, alpha = 0.55) {
+  if (!shadows) return;
   g.save(); g.translate(LW / 2, LH * 0.915); g.scale(1, 0.16);
   const gr = g.createRadialGradient(0, 0, 0, 0, 0, 250); gr.addColorStop(0, `rgba(0,0,0,${alpha})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(-250, -250, 500, 500); g.restore();
@@ -363,150 +363,15 @@ const PAINT = {
 };
 
 /** The layers of one world, back to front, for a seed. */
-export function paintWorld(key, seed) { return PAINT[key](rng((seed ^ 0x77a1) >>> 0)); }
+export function paintWorld(key, seed, aspect = 4 / 3, shadow = true) {
+  LW = Math.round(LH * Math.max(0.7, Math.min(3.2, aspect))); shadows = shadow;
+  return PAINT[key](rng((seed ^ 0x77a1) >>> 0));
+}
 export function worldFor(seed) { return WORLDS[((seed >>> 0) % 7919) % WORLDS.length].key; }
 
-const CSS = `
-.card-veil { position:fixed; inset:0; z-index:50; display:grid; place-items:center; align-content:center; gap:16px; background:rgba(1,2,3,.86); backdrop-filter:blur(10px); opacity:0; transition:opacity .25s; perspective:1100px; touch-action:none; }
-.card-veil.on { opacity:1; }
-.tcard { --w:min(380px, 88vw, 56dvh); --tx:0; --ty:0; --px:50%; --py:50%; --h:210; width:var(--w); aspect-ratio:5/7; font-size:calc(var(--w) / 27); position:relative; box-sizing:border-box;
-  padding:4.2% 4.2% 3%; border-radius:1.2em; display:flex; flex-direction:column; gap:.55em; color:#1c1a17; user-select:none; -webkit-user-select:none;
-  background:linear-gradient(150deg, hsl(var(--h) 28% 30%), hsl(var(--h) 34% 10%) 45%, hsl(var(--h) 30% 22%) 75%, hsl(var(--h) 34% 9%));
-  box-shadow:0 0 0 1px rgba(255,255,255,.14) inset, 0 0 0 .35em #0a0a0d, 0 2.2em 4em rgba(0,0,0,.7);
-  transform:rotateY(calc(var(--tx) * 13deg)) rotateX(calc(var(--ty) * -10deg)); will-change:transform; }
-.tcard > * { position:relative; z-index:1; }
-.tc-holo, .tc-glare { position:absolute !important; inset:0; border-radius:inherit; pointer-events:none; }
-.tc-holo { z-index:0 !important; mix-blend-mode:color-dodge; opacity:.62;
-  background-image:repeating-linear-gradient(115deg, #ff3d6e 0%, #ffd23d 7%, #3dffb0 14%, #3db8ff 21%, #b05cff 28%, #ff3d6e 35%);
-  background-size:260% 260%; background-position:var(--px) var(--py); filter:brightness(.5) contrast(1.4) saturate(1.2); }
-.tc-holo.prism { -webkit-mask-image:repeating-linear-gradient(115deg, #000 0 .9em, rgba(0,0,0,.3) 1.5em 2.6em, #000 3.2em); mask-image:repeating-linear-gradient(115deg, #000 0 .9em, rgba(0,0,0,.3) 1.5em 2.6em, #000 3.2em); }
-.tc-holo.lattice { -webkit-mask-image:repeating-linear-gradient(45deg, #000 0 .3em, transparent .3em .62em), repeating-linear-gradient(-45deg, #000 0 .3em, transparent .3em .62em); mask-image:repeating-linear-gradient(45deg, #000 0 .3em, rgba(0,0,0,.25) .3em .62em), repeating-linear-gradient(-45deg, #000 0 .3em, rgba(0,0,0,.25) .3em .62em); -webkit-mask-composite:source-in; mask-composite:intersect; }
-.tc-holo.stardust { -webkit-mask-image:radial-gradient(circle at 30% 30%, #000 0 .1em, rgba(0,0,0,.3) .16em), radial-gradient(circle at 70% 65%, #000 0 .07em, rgba(0,0,0,.3) .12em); mask-image:radial-gradient(circle at 30% 30%, #000 0 .1em, rgba(0,0,0,.3) .16em), radial-gradient(circle at 70% 65%, #000 0 .07em, rgba(0,0,0,.3) .12em); -webkit-mask-size:.75em .75em, .5em .5em; mask-size:.75em .75em, .5em .5em; }
-.tc-glare { z-index:3 !important; mix-blend-mode:soft-light; background:radial-gradient(circle at var(--px) var(--py), rgba(255,255,255,.75), rgba(255,255,255,.12) 32%, rgba(0,0,0,.25) 75%); }
-.tc-plate { background:linear-gradient(#f6eedd, #dccfb3); border-radius:.55em; box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 .12em 0 rgba(255,255,255,.5) inset, 0 .25em .6em rgba(0,0,0,.4); }
-.tc-title { display:flex; align-items:center; justify-content:space-between; padding:.3em .4em .3em .8em; border-radius:999px; }
-.tc-title b { font:600 1.5em/1.1 var(--display, Georgia, serif); letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tc-dial { flex:none; display:grid; place-items:center; width:3.3em; height:3.3em; margin:-.5em 0; border-radius:50%; font:700 .82em/1 ui-monospace, Menlo, monospace; color:#ffe9c4; text-align:center;
-  background:radial-gradient(circle at 35% 30%, hsl(var(--h) 45% 42%), hsl(var(--h) 50% 14%)); box-shadow:0 0 0 .14em #1a1712, 0 0 0 .26em #cbb26a, 0 .2em .5em rgba(0,0,0,.5); }
-.tc-dial small { display:block; font-size:.62em; opacity:.75; letter-spacing:.08em; margin-top:.15em; }
-.tc-art { aspect-ratio:7/5; flex:none; border-radius:.5em; overflow:hidden; background:#000; box-shadow:0 0 0 1px #000, 0 0 0 .16em rgba(215,190,120,.85), 0 .3em .8em rgba(0,0,0,.55); }
-.tc-art canvas, .tc-art .tc-bot { position:absolute; left:-6%; top:-6%; width:112%; height:112%; transform:translate3d(calc(var(--tx) * var(--d) * -1px), calc(var(--ty) * var(--d) * -1px), 0); will-change:transform; }
-.tc-bot img { position:absolute; left:50%; bottom:11.5%; height:76%; max-width:86%; object-fit:contain; object-position:bottom; transform:translateX(-50%); filter:drop-shadow(0 .3em .5em rgba(0,0,0,.45)); }
-.tc-artfoil { position:absolute; inset:0; pointer-events:none; mix-blend-mode:color-dodge; opacity:var(--foil, .22);
-  background-image:repeating-linear-gradient(115deg, #ff3d6e 0%, #ffd23d 7%, #3dffb0 14%, #3db8ff 21%, #b05cff 28%, #ff3d6e 35%); background-size:300% 300%; background-position:var(--px) var(--py); filter:brightness(.6) contrast(1.4);
-  -webkit-mask-image:linear-gradient(115deg, transparent 20%, #000 45%, transparent 70%); mask-image:linear-gradient(115deg, transparent 20%, #000 45%, transparent 70%); -webkit-mask-size:250% 250%; mask-size:250% 250%; -webkit-mask-position:var(--px) var(--py); mask-position:var(--px) var(--py); }
-.tc-type { display:flex; justify-content:space-between; align-items:center; gap:.6em; padding:.34em .8em; border-radius:999px; font-weight:650; font-size:.95em; white-space:nowrap; }
-.tc-type span:last-child { font-weight:500; opacity:.7; font-size:.9em; overflow:hidden; text-overflow:ellipsis; }
-.tc-text { flex:1; min-height:0; overflow:hidden; padding:.6em .85em; font-size:.88em; line-height:1.3; display:flex; flex-direction:column; gap:.4em;
-  background:linear-gradient(#f4ecda, #e4d8bd); }
-.tc-text p { margin:0; } .tc-text b { font-weight:700; }
-.tc-text .flavour { margin-top:auto; padding-top:.4em; border-top:1px solid rgba(0,0,0,.18); font:italic 400 .98em/1.3 var(--display, Georgia, serif); opacity:.85; }
-.tc-foot { display:flex; justify-content:space-between; gap:1em; white-space:nowrap; color:rgba(255,255,255,.72); font:500 .68em/1 ui-monospace, Menlo, monospace; letter-spacing:.06em; padding:0 .4em; text-transform:uppercase; }
-.card-tools { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
-.card-tools button { font:inherit; cursor:pointer; border-radius:999px; border:1px solid rgba(255,255,255,.22); background:rgba(20,22,28,.8); color:#f1ece2; padding:8px 16px; }
-.card-tools button:hover { border-color:rgba(255,255,255,.5); }
-@media (prefers-reduced-motion: reduce) { .tcard { transform:none; } }
-`;
-const FLAVOUR = {
-  radio: 'It has never said a word of its own. It has said millions of other people\'s.',
-  scrap: 'Built from what was left over. Speaks the same way.',
-  armour: 'Factory fresh, and already quoting the dead.',
-  dome: 'Small, round, and word for word.',
-};
-const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
-
-function hueOf([r, g, b]) {
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn || 1;
-  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return Math.round((h * 60 + 360) % 360);
-}
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-
-/** What a seed is called: a station call sign, a frequency and a foil. */
+/** What a seed is called: a station call sign, and a frequency. */
 export function identity(seed) {
   const r = rng((seed >>> 0) ^ 0xca4d), letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const call = (r() < 0.5 ? 'K' : 'W') + [0, 0, 0].map(() => letters[Math.floor(r() * letters.length)]).join('');
-  return { call, freq: (88.1 + Math.floor(r() * 100) * 0.2).toFixed(1), foil: FOILS[Math.floor(r() * FOILS.length)] };
-}
-/** One flat picture of a robot (a cut-out canvas) standing in its world, w pixels wide, 7:5. */
-export function scene(key, seed, cut, w = 560) {
-  const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * 5 / 7);
-  const g = c.getContext('2d'), world = paintWorld(key, seed), sh = LW * 5 / 7, sy = (LH - sh) * 0.7;
-  const put = (l) => g.drawImage(l, 0, sy, LW, sh, 0, 0, c.width, c.height);
-  world.layers.forEach(put);
-  if (cut) { const h = c.height * 0.8, bw = Math.min(c.width * 0.86, cut.width * h / cut.height), bh = bw * cut.height / cut.width; g.drawImage(cut, (c.width - bw) / 2, c.height * 0.9 - bh, bw, bh); }
-  put(world.front);
-  return c;
-}
-/** Show the card for this robot. `robot` is the live robot (robot.js); `spec` is what /api/robot returned. */
-export function openCard({ robot, spec, fixed = false }) {
-  if (!document.getElementById('card-css')) { const st = el('style'); st.id = 'card-css'; st.textContent = CSS; document.head.append(st); }
-  const seed = (spec.seed || 1) >>> 0, { call, freq, foil } = identity(seed);
-  let world = null; if (!fixed) try { world = localStorage.getItem(WORLD_KEY); } catch {}
-  if (!PAINT[world]) world = worldFor(seed);
-
-  const veil = el('div', 'card-veil'); veil.setAttribute('role', 'dialog'); veil.setAttribute('aria-label', "Remy's card");
-  const card = el('div', 'tcard'); card.style.setProperty('--h', hueOf(robot.palette?.[0] || [90, 140, 220]));
-  const holo = el('div', 'tc-holo ' + foil.key), glare = el('div', 'tc-glare');
-  const title = el('div', 'tc-plate tc-title'); title.append(el('b', null, 'Remy ' + call));
-  const dial = el('div', 'tc-dial'); dial.append(freq, el('small', null, 'FM')); title.append(dial);
-  const art = el('div', 'tc-art');
-  const type = el('div', 'tc-plate tc-type'), typeWorld = el('span');
-  type.append(el('span', null, 'Talking Machine · ' + (BODY[robot.style] || 'Robot')), typeWorld);
-  const text = el('div', 'tc-plate tc-text');
-  const line = (label, body) => { const p = el('p'); p.append(el('b', null, label + ' '), body); return p; };
-  const voices = (spec.gears || []).map(g => g.name), taught = spec.taught || [];
-  text.append(line('Splice.', 'Speaks only in snippets of old recordings.'));
-  text.append(line('Voices.', voices.length ? voices.slice(0, 2).join(', ') + (voices.length > 2 ? ` and ${voices.length - 2} more` : '') + '.' : 'None yet. Ask it something and it will find some.'));
-  if (taught.length) text.append(line('Taught.', taught.slice(0, 4).join(', ') + '.'));
-  text.append(el('p', 'flavour', FLAVOUR[robot.style] || FLAVOUR.radio));
-  const foot = el('div', 'tc-foot'); foot.append(el('span', null, `No. ${String(seed % 10000).padStart(4, '0')} · ${foil.name} foil`), el('span', null, `${voices.length} voices · ${taught.length} taught`));
-  card.append(holo, title, art, type, text, foot, glare);
-
-  // the robot alone, on a clear background
-  const bot = el('div', 'tc-bot'); bot.style.setProperty('--d', 13);
-  const img = el('img'); img.alt = ''; img.draggable = false; bot.append(img);
-  try { img.src = robot.cutout().toDataURL('image/png'); } catch (e) { console.warn('card cutout', e); }
-  function setWorld(key) {
-    world = key;
-    const w = paintWorld(key, seed), depth = [2, 5, 8, 11];
-    w.layers.forEach((c, i) => c.style.setProperty('--d', depth[i])); w.front.style.setProperty('--d', 18);
-    const artFoil = el('div', 'tc-artfoil'); art.style.setProperty('--foil', key === 'prism' ? 0.6 : 0.22);
-    art.replaceChildren(...w.layers, bot, w.front, artFoil);
-    typeWorld.textContent = WORLDS.find(x => x.key === key).name;
-  }
-  setWorld(world);
-
-  const tools = el('div', 'card-tools');
-  const next = el('button', null, 'Change scene'), close = el('button', null, 'Close');
-  next.onclick = (e) => { e.stopPropagation(); const i = WORLDS.findIndex(x => x.key === world); setWorld(WORLDS[(i + 1) % WORLDS.length].key); if (!fixed) try { localStorage.setItem(WORLD_KEY, world); } catch {} };
-  tools.append(next, close);
-  veil.append(card, tools); document.body.append(veil);
-  requestAnimationFrame(() => veil.classList.add('on'));
-
-  // tilt: follow the pointer; with no pointer, sway gently so the foil keeps moving
-  let tx = 0, ty = 0, gx = 0, gy = 0, last = -1e9, raf = 0;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const onMove = (e) => {
-    const b = card.getBoundingClientRect();
-    gx = Math.max(-1, Math.min(1, (e.clientX - (b.left + b.width / 2)) / (b.width * 0.6)));
-    gy = Math.max(-1, Math.min(1, (e.clientY - (b.top + b.height / 2)) / (b.height * 0.6)));
-    last = performance.now();
-  };
-  veil.addEventListener('pointermove', onMove); veil.addEventListener('pointerdown', onMove);
-  function tick(now) {
-    if (now - last > 2200 && !still) { gx = Math.sin(now / 1300) * 0.7; gy = Math.cos(now / 1700) * 0.45; }
-    tx += (gx - tx) * 0.09; ty += (gy - ty) * 0.09;
-    card.style.setProperty('--tx', tx.toFixed(4)); card.style.setProperty('--ty', ty.toFixed(4));
-    card.style.setProperty('--px', (50 + tx * 50).toFixed(2) + '%'); card.style.setProperty('--py', (50 + ty * 50).toFixed(2) + '%');
-    raf = requestAnimationFrame(tick);
-  }
-  raf = requestAnimationFrame(tick);
-
-  function shut() { cancelAnimationFrame(raf); removeEventListener('keydown', onKey); veil.classList.remove('on'); setTimeout(() => veil.remove(), 260); }
-  function onKey(e) { if (e.key === 'Escape') shut(); }
-  addEventListener('keydown', onKey);
-  close.onclick = shut;
-  veil.addEventListener('click', (e) => { if (e.target === veil) shut(); });
-  return { close: shut, setWorld };
+  return { call, freq: (88.1 + Math.floor(r() * 100) * 0.2).toFixed(1) };
 }

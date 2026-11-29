@@ -26,6 +26,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { paintWorld, worldFor } from './worlds.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const STYLES = [{ key: 'radio', name: 'Radio' }, { key: 'scrap', name: 'Scrap' }, { key: 'armour', name: 'Armour' }, { key: 'dome', name: 'Dome' }];
@@ -924,7 +925,7 @@ export async function createRobot(container, spec, opts = {}) {
   const style = BUILDERS[opts.style] ? opts.style : styleFor(spec.seed || 1);
   const r = rng((spec.seed || 1) ^ (style === 'scrap' ? 0x5c4a9 : 0));
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
@@ -969,14 +970,24 @@ export async function createRobot(container, spec, opts = {}) {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.ShadowMaterial({ opacity: 0.3 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 
-  // a soft pool of light on the wall behind, fading to the background colour at its edges
-  const glowTex = canvasTexture(256, (g, s) => {
-    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    grad.addColorStop(0, '#8792aa'); grad.addColorStop(0.45, '#333947'); grad.addColorStop(1, bg);
-    g.fillStyle = bg; g.fillRect(0, 0, s, s); g.fillStyle = grad; g.fillRect(0, 0, s, s);
-  });
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(11, 8), new THREE.MeshBasicMaterial({ map: glowTex }));
-  wall.position.set(0, 1.9, -2.6); scene.add(wall);
+  // the world behind: painted layers (worlds.js) fixed to the camera, which slide by different amounts as the view turns
+  scene.add(camera);
+  const worldKey = opts.world || worldFor(spec.seed || 1), backdrop = [];
+  let paintedAspect = 0;
+  function paintBackdrop(aspect) {
+    for (const b of backdrop) { camera.remove(b.mesh); b.mesh.material.map.dispose(); b.mesh.material.dispose(); b.mesh.geometry.dispose(); }
+    backdrop.length = 0; paintedAspect = aspect;
+    const painted = paintWorld(worldKey, spec.seed || 1, aspect, false);
+    [...painted.layers, painted.front].forEach((cv, i) => {
+      const front = i === painted.layers.length, D = front ? 1.2 : 30 - i;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const span = 2 * D * Math.tan(THREE.MathUtils.degToRad(15)) * 1.12;   // a little larger than the view, so it can slide
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span * aspect, span), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: !front }));
+      mesh.position.z = -D; mesh.renderOrder = front ? 20 : -20 + i; camera.add(mesh);
+      backdrop.push({ mesh, span, aspect, k: front ? 1 : [0.12, 0.35, 0.65, 1][i] });
+    });
+  }
+  paintBackdrop(w / h);
 
   const robot = new THREE.Group(); scene.add(robot);
   const add = (geo, mat, parent = robot, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = shadow; parent.add(m); return m; };
@@ -1003,7 +1014,7 @@ export async function createRobot(container, spec, opts = {}) {
   // After a few seconds with no audio and no dragging, freeze the pose and let a
   // GPU path tracer render the scene properly: glass refracts, the eyes light the
   // visor, shadows soften. Any interaction returns to real time.
-  let canTrace = opts.portrait !== false && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
+  let canTrace = opts.portrait === true && !matchMedia('(pointer: coarse)').matches && innerWidth >= 700;
   const SETTLED = 60;     // samples before the ray-traced picture is shown
   let tracer = null, tracing = false, lastActive = performance.now(), saved = null;
   const badge = document.createElement('div');
@@ -1146,6 +1157,8 @@ export async function createRobot(container, spec, opts = {}) {
     rig.extra({ T, dt, g, p, seg, lvl, voice, heard, lean, shift, power, listening, thinking, station, energy });
 
     controls.update();
+    const az = controls.getAzimuthalAngle() / 0.9, tilt = (controls.getPolarAngle() - Math.PI / 2) / 0.4;
+    for (const b of backdrop) { b.mesh.position.x = az * 0.05 * b.k * b.span * b.aspect; b.mesh.position.y = Math.max(-1, Math.min(1, tilt)) * 0.05 * b.k * b.span; }
     composer.render();
     if (!shownOnce) { shownOnce = true; container.classList.add('ready'); }   // the page fades the canvas in (remy.css)
     raf = requestAnimationFrame(frame);
@@ -1153,9 +1166,11 @@ export async function createRobot(container, spec, opts = {}) {
   let shownOnce = false;
   let raf = requestAnimationFrame(frame);
 
+  let repaint = 0;
   function resize() {
     const W = container.clientWidth, H = container.clientHeight; if (!W || !H) return;
     renderer.setSize(W, H); composer.setSize(W, H); fitCamera(W, H);
+    if (Math.abs(W / H - paintedAspect) / paintedAspect > 0.06) { clearTimeout(repaint); repaint = setTimeout(() => paintBackdrop(container.clientWidth / container.clientHeight), 180); }
   }
   const ro = new ResizeObserver(resize); ro.observe(container);
 
@@ -1186,25 +1201,6 @@ export async function createRobot(container, spec, opts = {}) {
     setThinking(on) { activity(); thinking = !!on; if (on) listening = false; },
     /** A picture of the robot as it stands (a PNG data URL), for share cards. */
     snapshot() { composer.render(); return renderer.domElement.toDataURL('image/png'); },
-    /** The robot alone, facing front, on a clear background and trimmed to its outline (a canvas), for the trading card. */
-    cutout() {
-      const keep = { bg: scene.background, pos: camera.position.clone(), wall: wall.visible, floor: floor.visible };
-      const dist = camera.position.distanceTo(controls.target);
-      camera.position.copy(controls.target).add(new THREE.Vector3(0.1, 0.06, 1).normalize().multiplyScalar(dist)); camera.lookAt(controls.target);
-      scene.background = null; wall.visible = false; floor.visible = false; renderer.setClearColor(0x000000, 0);
-      renderer.render(scene, camera);
-      const src = renderer.domElement, c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0);
-      scene.background = keep.bg; wall.visible = keep.wall; floor.visible = keep.floor; camera.position.copy(keep.pos); camera.lookAt(controls.target);
-      composer.render();
-      // trim to the robot
-      const px = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
-      for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (px[(y * c.width + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-      if (x1 <= x0 || y1 <= y0) return c;
-      const out = document.createElement('canvas'); out.width = x1 - x0 + 4; out.height = y1 - y0 + 4;
-      out.getContext('2d').drawImage(c, x0 - 2, y0 - 2, out.width, out.height, 0, 0, out.width, out.height);
-      return out;
-    },
     /** Remy's own loudness right now, 0-1. */
     get level() { return out; },
     /** Which body this is, and its colours as [r, g, b] (the page's orb borrows them). */
