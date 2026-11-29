@@ -15,7 +15,8 @@ open Remy.Corpus
 type AskIn = { message: string; session_id: string; progress_id: string }
 
 [<CLIMutable>]
-type SignInIn = { code: string }
+[<CLIMutable>]
+type SignInIn = { code: string; name: string; password: string }
 
 [<CLIMutable>]
 type CallIn = { message: string; progress_id: string }
@@ -180,13 +181,26 @@ let main args =
         currentLib().Recordings |> Array.map (fun s -> {| id = s.Id; title = s.Title; license = s.License; words = s.Words.Length |}) |> box)) |> ignore
 
     // ---- sign-in (invite codes) ----
-    let needSignIn () = Results.Json({| error = "Sign in with your invite code first."; signin = true |}, statusCode = 401)
+    let needSignIn () = Results.Json({| error = "Sign in first."; signin = true |}, statusCode = 401)
     app.MapPost("/api/signin", Func<SignInIn, HttpContext, IResult>(fun body ctx ->
-        match Auth.signIn body.code with
+        let byCode = not (String.IsNullOrWhiteSpace body.code)
+        match (if byCode then Auth.signIn body.code else Auth.signInUser body.name body.password) with
         | Some (acct, token) ->
             Auth.setCookie ctx token
             Results.Ok {| signed_in = true; label = acct.Label |}
-        | None -> Results.Json({| error = "That invite code didn't work." |}, statusCode = 401))).RequireRateLimiting("signin") |> ignore
+        | None -> Results.Json({| error = (if byCode then "That invite code didn't work." else "That name and password didn't match.") |}, statusCode = 401))).RequireRateLimiting("signin") |> ignore
+    // Registration: the first REMY_MAX_USERS people (50) may make an account; at most 3 a day from one address.
+    let registered = ConcurrentDictionary<string, int>()
+    app.MapGet("/api/places", Func<obj>(fun () -> box {| left = Auth.placesLeft (); of_ = Auth.maxUsers |})) |> ignore
+    app.MapPost("/api/register", Func<SignInIn, HttpContext, IResult>(fun body ctx ->
+        let key = RateLimits.visitorIp ctx + DateTime.UtcNow.ToString "|yyyy-MM-dd"
+        if registered.GetOrAdd(key, 0) >= 3 then Results.Json({| error = "Too many new accounts from here today." |}, statusCode = 429) else
+        match Auth.register body.name body.password with
+        | Ok (acct, token) ->
+            registered.AddOrUpdate(key, 1, fun _ n -> n + 1) |> ignore
+            Auth.setCookie ctx token
+            Results.Ok {| signed_in = true; label = acct.Label |}
+        | Error e -> Results.Json({| error = e |}, statusCode = 400))).RequireRateLimiting("signin") |> ignore
     app.MapPost("/api/signout", Func<HttpContext, IResult>(fun ctx -> Auth.signOut ctx; Results.Ok {| signed_in = false |})) |> ignore
     // The robot to draw (wwwroot/robot.js): your own when signed in, Remy's default otherwise.
     app.MapGet("/api/robot", Func<HttpContext, obj>(fun ctx ->

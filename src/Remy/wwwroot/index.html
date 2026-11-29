@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Remy is a robot with a broken voice box. It answers you by splicing together real old recordings: fireside chats, Apollo 11 and audiobooks.">
 <meta property="og:title" content="Remy">
-<meta property="og:description" content="A robot that can only talk by splicing together real old recordings. Tap the orb and say hello.">
+<meta property="og:description" content="It lost its voice. So it took everyone else&#39;s. Every word it says is cut from a real old recording: presidents, astronauts and storytellers.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://remy-tgz.sprites.app/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -75,7 +75,8 @@
   .hint { text-align:center; color:var(--muted); font-size:.86rem; min-height:1.4em; margin:8px 0 0; letter-spacing:.02em; }
 
   /* typing instead, signing in */
-  form.row { display:flex; gap:8px; margin:10px auto 0; width:100%; max-width:560px; animation:rise .3s ease-out; }
+  button.go.alt { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  form.row { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:10px auto 0; width:100%; max-width:560px; animation:rise .3s ease-out; }
   input { flex:1; min-width:0; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
   input:focus-visible { outline:2px solid var(--accent2); outline-offset:1px; }
   button.go { padding:12px 18px; border:0; border-radius:999px; background:var(--accent); color:#000; font:inherit; font-weight:600; cursor:pointer; }
@@ -129,7 +130,7 @@
   <div class="wrap">
     <section class="say" id="say" aria-live="polite">
       <div class="status" id="status"></div>
-      <div class="spoken" id="spoken">My voice box is broken, so I talk in snippets of old radio, audiobooks and speeches.</div>
+      <div class="spoken" id="spoken">I lost my voice, so I talk in other people's: presidents, astronauts and storytellers, one stolen word at a time.</div>
       <div class="facts" id="facts" hidden></div>
       <div class="acts" id="acts" hidden><button class="ghost" id="replay">▶ Play again</button><button class="ghost" id="shareBtn">Share</button></div>
       <div class="share" id="shareRow" hidden></div>
@@ -154,10 +155,13 @@
     </div>
 
     <form class="row" id="signin" hidden>
-      <input id="code" autocomplete="off" placeholder="Invite code, e.g. remy-abcde-fghij-klmno" aria-label="Invite code" required>
+      <input id="name" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Name" aria-label="Name" maxlength="20">
+      <input id="pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" maxlength="100">
+      <input id="code" autocomplete="off" placeholder="Invite code" aria-label="Invite code" hidden>
       <button class="go" id="sb">Sign in</button>
+      <button class="go alt" id="rb" type="button">Create account</button>
     </form>
-    <p class="gate" id="gate" hidden>Remy talks by invitation: each reply costs real Claude credit. The <a href="/radio.html">radio</a> is open to everyone.</p>
+    <p class="gate" id="gate" hidden><span id="places"></span> <a href="#" id="useCode">Use an invite code</a></p>
     <p id="who" class="memo" hidden></p>
 
     <section id="history" hidden>
@@ -465,7 +469,7 @@
       }
       lines.slice(0, 9).forEach((l, i) => g.fillText(l, 660, 180 + i * size * 1.22));
       g.fillStyle = '#9a968c'; g.font = '24px ui-sans-serif, system-ui, sans-serif';
-      g.fillText('A robot that speaks only in old recordings', 660, H - 56);
+      g.fillText('It lost its voice. So it took everyone else\'s.', 660, H - 56);
       return c.toDataURL('image/jpeg', 0.86);
     } catch (e) { console.warn('share card', e); return null; }
   }
@@ -569,15 +573,27 @@
     robotLoading = null; loadRobot();          // your own robot once signed in
     if (me.signed_in) { loadHistory(); showMemory(); } else $('memory').hidden = true;
   }
-  $('signin').addEventListener('submit', async (e) => {
-    e.preventDefault(); $('sb').disabled = true;
+  // sign in with a name and password, make an account (the first 50), or use an invite code
+  let byCode = false;
+  async function enter(path) {
+    $('sb').disabled = $('rb').disabled = true;
     try {
-      const r = await fetch('/api/signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value }) });
+      const body = byCode ? { code: $('code').value } : { name: $('name').value, password: $('pass').value };
+      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
-      $('code').value = ''; say(''); await refreshMe();
+      $('code').value = $('pass').value = ''; say(''); await refreshMe();
     } catch (err) { say(err.message, true); }
-    $('sb').disabled = false;
+    $('sb').disabled = $('rb').disabled = false;
+  }
+  $('signin').addEventListener('submit', (e) => { e.preventDefault(); enter('/api/signin'); });
+  $('rb').addEventListener('click', () => enter('/api/register'));
+  $('useCode').addEventListener('click', (e) => {
+    e.preventDefault(); byCode = !byCode;
+    $('code').hidden = !byCode; $('name').hidden = $('pass').hidden = byCode; $('rb').hidden = byCode || !placesLeft;
+    $('useCode').textContent = byCode ? 'Use a name and password' : 'Use an invite code';
   });
+  let placesLeft = 0;
+  fetch('/api/places').then(r => r.json()).then(d => { placesLeft = d.left; $('places').textContent = d.left ? `${d.left} of ${d.of_} places left.` : 'All the places are taken.'; $('rb').hidden = byCode || !d.left; }).catch(() => {});
   refreshMe();
 </script>
 </body>

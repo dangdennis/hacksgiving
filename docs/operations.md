@@ -90,3 +90,8 @@ Remy also remembers only the last 10 exchanges of a conversation.
 - `GET /api/sources`: the recordings in the library and their licenses.
 - `GET /api/learning`: vocabulary size, words being learned, and words recently learned.
 - `GET /api/stats`: library size, coverage of common English words, per-reply effort, and new words per learned chapter. Shown on the `/stats.html` page.
+
+
+## Registration
+
+The first 50 people (`REMY_MAX_USERS`) can make an account with a name and a password on the main page (`POST /api/register`, `Auth.fs`). Passwords are stored as salted PBKDF2-SHA256 hashes. A registered account gets $1 a day; at most 3 accounts a day can be made from one address. Invite codes still work alongside (`deploy/invites.py`), and `invites.py revoke <id>` frees a registered place too.
