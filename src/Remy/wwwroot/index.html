@@ -185,17 +185,17 @@
         robot?.dispose(); robot = await createRobot(stage, spec);
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
-        // who this is: call sign, what it rolled, its temperament and standing
+        // who this is: its number, what it rolled, its temperament and standing
         const { identity, rarity, rank, WORLDS } = await import('/worlds.js?v=3');
         const id = identity(spec.seed), roll = rarity(spec.seed), plate = $('plate');
         const bits = [roll.key !== 'common' ? `${roll.name}${roll.perk ? ' · ' + roll.perk : ''}` : null, spec.temper?.name, rank(spec.replies)[1]].filter(Boolean);
-        plate.replaceChildren(el('b', null, `Remy ${id.call}`), el('span', null, `${id.freq} FM · ${bits.join(' · ')}`));
+        plate.replaceChildren(el('b', null, id.name), el('span', null, bits.join(' · ')));
         plate.className = 'plate ' + roll.key; plate.hidden = false;
         // the first time this robot is seen in this browser, it is built in front of you
         let met = true; try { met = !!localStorage.getItem('remy-met-' + spec.seed); localStorage.setItem('remy-met-' + spec.seed, '1'); } catch {}
         if (!met && me?.signed_in && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
           const world = WORLDS.find(w => w.key === robot.world)?.name.toLowerCase();
-          if (state === 'idle' && !shown) $('spoken').textContent = `This is Remy ${id.call}, on ${id.freq} FM: ${roll.key === 'common' ? 'a' : roll.key === 'uncommon' ? 'an uncommon' : 'a ' + roll.name.toLowerCase()} ${spec.temper ? spec.temper.name.toLowerCase() + ' ' : ''}machine, built for you.`;
+          if (state === 'idle' && !shown) $('spoken').textContent = `This is ${id.name}: ${roll.key === 'common' ? 'a' : roll.key === 'uncommon' ? 'an uncommon' : 'a ' + roll.name.toLowerCase()} ${spec.temper ? spec.temper.name.toLowerCase() + ' ' : ''}machine, built for you.`;
           robot.reveal();
         }
         const hint = el('div', 'stage-hint', 'drag to turn me'); stage.append(hint); setTimeout(() => { hint.style.opacity = 0; setTimeout(() => hint.remove(), 700); }, 5000);

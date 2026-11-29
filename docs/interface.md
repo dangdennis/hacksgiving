@@ -15,7 +15,7 @@ Every reply plays through one audio element, which the first tap unlocks with a 
 
 ## Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in one of **four bodies**. The seed picks the body and the account keeps it; there is no switch. The gallery page (`wwwroot/gallery.html`, `GET /api/robots`) shows every account's robot in its world, known only by its call sign:
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in one of **four bodies**. The seed picks the body and the account keeps it; there is no switch. The gallery page (`wwwroot/gallery.html`, `GET /api/robots`) shows every account's robot in its world, known only by its number:
 
 - **Radio:** built from 1930s audio gear. A walnut cathedral-radio cabinet for a chest with a cloth-and-brass speaker, vacuum tubes on bakelite shoulders, a VU meter, chest knobs, a tuning dial for a visor with slit eyes on it, a carrying handle, and tape reels fanned behind the head on a brass rail.
 - **Scrap:** battle-worn. Mismatched salvaged plates that no longer sit straight, welded and bolted patches, exposed cables, hazard stripes, one arm stripped to its frame with a claw and a wire that sparks, a snapped ear fin, a bent antenna, and one salvaged lens eye, cracked, that flickers.
@@ -26,12 +26,12 @@ Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated fro
 
 **What a seed rolls** (`worlds.js`: `identity`, `rarity`, `rank`; `Robot.fs`: `temper`):
 
-- **Call sign and frequency**, shown on a nameplate on the stage and in the gallery.
+- **A number** ("Remy No. 0412"), shown on a nameplate on the stage and in the gallery.
 - **Rarity.** About 60% of robots are common. Uncommon (1 in 4) get a rare sky: an aurora, a comet or twin moons. Rare (1 in 10) also get a chrome body, and Legendary (1 in 25) a gold one.
 - **Temperament:** grumpy, theatrical, shy, cheerful, deadpan or wistful. It is added to Claude's instructions for that account's replies, so robots differ in how they talk, not only in how they look.
 - **Standing**, from the number of replies given (5, 20 and 50): each step adds a ring of light round the robot's feet.
 
-**The build reveal.** The first time a browser sees a signed-in account's robot, `robot.reveal()` fades the world up layer by layer and drops the parts into place, lowest first, while the page announces its call sign, rarity and temperament.
+**The build reveal.** The first time a browser sees a signed-in account's robot, `robot.reveal()` fades the world up layer by layer and drops the parts into place, lowest first, while the page announces its number, rarity and temperament.
 
 **A living world.** The weather layer drifts (rain falls, snow and dust float), a shooting star crosses when Remy starts to speak and now and then on its own, and worlds with a sun follow the visitor's clock: warm at dawn and dusk, blue at night.
 

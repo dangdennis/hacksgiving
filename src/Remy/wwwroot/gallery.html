@@ -60,7 +60,7 @@
     const tiles = robots.map(spec => {
       const id = identity(spec.seed), world = worldFor(spec.seed), mine = spec.seed === data.mine;
       const tile = el('div', 'bot' + (mine ? ' mine' : '')), pic = el('div', 'pic', 'building…'), meta = el('div', 'meta');
-      const name = el('div', 'name'); name.append(el('span', null, 'Remy ' + id.call), el('small', null, id.freq + ' FM'));
+      const name = el('div', 'name'); name.append(el('span', null, id.name));
       const voices = (spec.gears || []).length, taught = (spec.taught || []).length;
       const roll = rarity(spec.seed);
       meta.append(name, el('div', 'what', `${BODY[styleFor(spec.seed)]} · ${WORLDS.find(w => w.key === world).name} · ${spec.temper?.name || ''}`));

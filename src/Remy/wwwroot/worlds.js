@@ -413,12 +413,8 @@ export function rarity(seed) {
   return { key: 'common', name: 'Common', odds: null, finish: null, sky: null, perk: null };
 }
 /** A robot's standing, from how many replies it has given: [level 0-3, name]. */
-export function rank(replies = 0) { return replies >= 50 ? [3, 'Old hand'] : replies >= 20 ? [2, 'Veteran'] : replies >= 5 ? [1, 'Regular'] : [0, 'New on the air']; }
+export function rank(replies = 0) { return replies >= 50 ? [3, 'Old hand'] : replies >= 20 ? [2, 'Veteran'] : replies >= 5 ? [1, 'Regular'] : [0, 'Newly built']; }
 export function worldFor(seed) { return WORLDS[((seed >>> 0) % 7919) % WORLDS.length].key; }
 
-/** What a seed is called: a station call sign, and a frequency. */
-export function identity(seed) {
-  const r = rng((seed >>> 0) ^ 0xca4d), letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const call = (r() < 0.5 ? 'K' : 'W') + [0, 0, 0].map(() => letters[Math.floor(r() * letters.length)]).join('');
-  return { call, freq: (88.1 + Math.floor(r() * 100) * 0.2).toFixed(1) };
-}
+/** What a seed is called: every robot is Remy, with its own number. */
+export function identity(seed) { return { name: 'Remy No. ' + String((seed >>> 0) % 10000).padStart(4, '0') }; }
