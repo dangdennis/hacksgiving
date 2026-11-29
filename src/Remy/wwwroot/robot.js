@@ -29,15 +29,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const STYLES = [{ key: 'radio', name: 'Radio' }, { key: 'scrap', name: 'Scrap' }, { key: 'armour', name: 'Armour' }, { key: 'dome', name: 'Dome' }];
-const STYLE_KEY = 'remy-style';
-/** The body this visitor picked with the switch, if any. */
-export function getStyle() {
-  try { const s = localStorage.getItem(STYLE_KEY); if (STYLES.some(x => x.key === s)) return s; } catch {}
-  return null;
-}
-/** The body a robot is born with: its seed chooses, so different accounts start in different bodies. */
+/** The body a robot is born with: its seed chooses, and it keeps it. */
 export function styleFor(seed) { return STYLES[((seed >>> 0) % 9973) % STYLES.length].key; }
-export function setStyle(s) { try { localStorage.setItem(STYLE_KEY, s); } catch {} }
 
 // ---------- seeded randomness ----------
 function rng(seed) {
@@ -928,7 +921,7 @@ const BUILDERS = { radio: buildRadio, scrap: buildScrap, armour: buildArmour, do
 
 // ---------- the robot ----------
 export async function createRobot(container, spec, opts = {}) {
-  const style = BUILDERS[opts.style] ? opts.style : (getStyle() || styleFor(spec.seed || 1));
+  const style = BUILDERS[opts.style] ? opts.style : styleFor(spec.seed || 1);
   const r = rng((spec.seed || 1) ^ (style === 'scrap' ? 0x5c4a9 : 0));
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });

@@ -422,13 +422,27 @@ function hueOf([r, g, b]) {
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+/** What a seed is called: a station call sign, a frequency and a foil. */
+export function identity(seed) {
+  const r = rng((seed >>> 0) ^ 0xca4d), letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const call = (r() < 0.5 ? 'K' : 'W') + [0, 0, 0].map(() => letters[Math.floor(r() * letters.length)]).join('');
+  return { call, freq: (88.1 + Math.floor(r() * 100) * 0.2).toFixed(1), foil: FOILS[Math.floor(r() * FOILS.length)] };
+}
+/** One flat picture of a robot (a cut-out canvas) standing in its world, w pixels wide, 7:5. */
+export function scene(key, seed, cut, w = 560) {
+  const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * 5 / 7);
+  const g = c.getContext('2d'), world = paintWorld(key, seed), sh = LW * 5 / 7, sy = (LH - sh) * 0.7;
+  const put = (l) => g.drawImage(l, 0, sy, LW, sh, 0, 0, c.width, c.height);
+  world.layers.forEach(put);
+  if (cut) { const h = c.height * 0.8, bw = Math.min(c.width * 0.86, cut.width * h / cut.height), bh = bw * cut.height / cut.width; g.drawImage(cut, (c.width - bw) / 2, c.height * 0.9 - bh, bw, bh); }
+  put(world.front);
+  return c;
+}
 /** Show the card for this robot. `robot` is the live robot (robot.js); `spec` is what /api/robot returned. */
-export function openCard({ robot, spec }) {
+export function openCard({ robot, spec, fixed = false }) {
   if (!document.getElementById('card-css')) { const st = el('style'); st.id = 'card-css'; st.textContent = CSS; document.head.append(st); }
-  const seed = (spec.seed || 1) >>> 0, r = rng(seed ^ 0xca4d);
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ', call = (r() < 0.5 ? 'K' : 'W') + [0, 0, 0].map(() => letters[Math.floor(r() * letters.length)]).join('');
-  const freq = (88.1 + Math.floor(r() * 100) * 0.2).toFixed(1), foil = FOILS[Math.floor(r() * FOILS.length)];
-  let world; try { world = localStorage.getItem(WORLD_KEY); } catch {}
+  const seed = (spec.seed || 1) >>> 0, { call, freq, foil } = identity(seed);
+  let world = null; if (!fixed) try { world = localStorage.getItem(WORLD_KEY); } catch {}
   if (!PAINT[world]) world = worldFor(seed);
 
   const veil = el('div', 'card-veil'); veil.setAttribute('role', 'dialog'); veil.setAttribute('aria-label', "Remy's card");
@@ -465,7 +479,7 @@ export function openCard({ robot, spec }) {
 
   const tools = el('div', 'card-tools');
   const next = el('button', null, 'Change scene'), close = el('button', null, 'Close');
-  next.onclick = (e) => { e.stopPropagation(); const i = WORLDS.findIndex(x => x.key === world); setWorld(WORLDS[(i + 1) % WORLDS.length].key); try { localStorage.setItem(WORLD_KEY, world); } catch {} };
+  next.onclick = (e) => { e.stopPropagation(); const i = WORLDS.findIndex(x => x.key === world); setWorld(WORLDS[(i + 1) % WORLDS.length].key); if (!fixed) try { localStorage.setItem(WORLD_KEY, world); } catch {} };
   tools.append(next, close);
   veil.append(card, tools); document.body.append(veil);
   requestAnimationFrame(() => veil.classList.add('on'));

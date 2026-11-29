@@ -49,10 +49,12 @@ let private gears (lib: Library) (used: (string * float) list) =
     fromUse @ fill
 
 /// The robot for a signed-in account.
-let forAccount (lib: Library) (acct: Auth.Account) =
+let rec forAccount (lib: Library) (acct: Auth.Account) = forId lib acct.Id
+
+and private forId (lib: Library) (accountId: int64) =
     use con = Db.openConn ()
     let used =
-        Db.query con "SELECT clips FROM conversations WHERE account_id = $a ORDER BY at DESC LIMIT 200" [ "$a", box acct.Id ]
+        Db.query con "SELECT clips FROM conversations WHERE account_id = $a ORDER BY at DESC LIMIT 200" [ "$a", box accountId ]
             (fun r -> Text.Json.JsonSerializer.Deserialize<string list>(r.GetString 0))
         |> List.concat |> List.choose clipWords
         |> List.groupBy fst |> List.map (fun (s, xs) -> s, xs |> List.sumBy snd |> float)
@@ -60,8 +62,15 @@ let forAccount (lib: Library) (acct: Auth.Account) =
         Db.query con
             """SELECT DISTINCT lw.word FROM learned_words lw JOIN wish_askers wa ON wa.word = lw.word
                WHERE wa.account_id = $a ORDER BY lw.at DESC LIMIT 12"""
-            [ "$a", box acct.Id ] (fun r -> r.GetString 0)
-    {| seed = hash $"account:{acct.Id}"; gears = gears lib used; taught = taught |}
+            [ "$a", box accountId ] (fun r -> r.GetString 0)
+    {| seed = hash $"account:{accountId}"; gears = gears lib used; taught = taught |}
+
+/// Every account's robot, for the gallery. No labels or codes: a robot is known only by its seed.
+let all (lib: Library) =
+    let ids =
+        use con = Db.openConn ()
+        Db.query con "SELECT id FROM accounts WHERE revoked_at IS NULL ORDER BY id LIMIT 60" [] (fun r -> r.GetInt64 0)
+    ids |> List.map (forId lib)
 
 /// The robot on a shared reply's page: seeded by the share, gears from the reply itself.
 let forShare (lib: Library) (shareId: string) (timeline: Render.Segment' list) =

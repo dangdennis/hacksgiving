@@ -191,6 +191,11 @@ let main args =
         match Auth.account ctx with
         | Some a -> box (Robot.forAccount (currentLib ()) a)
         | None -> box (Robot.forShare (currentLib ()) "remy" []))) |> ignore
+    // Everyone's robots, for the gallery page; `mine` is the seed of the visitor's own.
+    app.MapGet("/api/robots", Func<HttpContext, obj>(fun ctx ->
+        let lib = currentLib ()
+        let mine = Auth.account ctx |> Option.map (fun a -> (Robot.forAccount lib a).seed)
+        box {| robots = Robot.all lib; mine = (match mine with Some s -> box s | None -> null) |})) |> ignore
     app.MapGet("/api/robot/share/{id}", Func<string, IResult>(fun id ->
         match Share.get id with
         | Some sh ->

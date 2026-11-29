@@ -126,7 +126,7 @@ let page (origin: string) (s: Shared) =
 </script>
 </head>
 <body>
-<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/faq.html">FAQ</a></nav>
+<nav class="topnav" aria-label="Remy"><a class="name" href="/">Remy</a><a href="/radio.html">Radio</a><a href="/gallery.html">Gallery</a><a href="/faq.html">FAQ</a></nav>
 <div class="stage-box"><div class="stage" id="stage"></div></div>
 <main>
   {{question}}

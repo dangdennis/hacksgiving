@@ -15,7 +15,7 @@ Every reply plays through one audio element, which the first tap unlocks with a 
 
 ## Your robot
 
-Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in **four bodies**. The seed picks the one an account starts with, and a switch on the stage changes it (the choice is kept in the browser, and the radio hosts and shared replies use it too):
+Each account gets its own 3D robot (`wwwroot/robot.js`, three.js), generated from a seed, in one of **four bodies**. The seed picks the body and the account keeps it; there is no switch. The gallery page (`wwwroot/gallery.html`, `GET /api/robots`) shows every account's robot in its world, known only by its call sign, and each opens as a card:
 
 - **Radio:** built from 1930s audio gear. A walnut cathedral-radio cabinet for a chest with a cloth-and-brass speaker, vacuum tubes on bakelite shoulders, a VU meter, chest knobs, a tuning dial for a visor with slit eyes on it, a carrying handle, and tape reels fanned behind the head on a brass rail.
 - **Scrap:** battle-worn. Mismatched salvaged plates that no longer sit straight, welded and bolted patches, exposed cables, hazard stripes, one arm stripped to its frame with a claw and a wire that sparks, a snapped ear fin, a bent antenna, and one salvaged lens eye, cracked, that flickers.
