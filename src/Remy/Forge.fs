@@ -28,10 +28,12 @@ let private ensureTables =
 let private run (args: string list) (timeout: TimeSpan) : Task<string> =
     task {
         let psi = ProcessStartInfo("nice", RedirectStandardOutput = true, RedirectStandardError = true)
-        for a in [ "-n"; "10"; Learner.python; script ] @ args do psi.ArgumentList.Add a
+        for a in [ "-n"; "19"; Learner.python; script ] @ args do psi.ArgumentList.Add a
         psi.Environment["WHISPER_THREADS"] <- "4"
         psi.Environment["ALIGN_THREADS"] <- "4"
         use p = Process.Start psi
+        Sprite.Background.register p.Id
+        use _registered = { new IDisposable with member _.Dispose() = Sprite.Background.unregister p.Id }
         use cts = new CancellationTokenSource(timeout)
         let out = p.StandardOutput.ReadToEndAsync()
         let err = p.StandardError.ReadToEndAsync()

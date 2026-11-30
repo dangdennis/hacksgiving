@@ -267,6 +267,7 @@ let main args =
             // a returning visitor's history comes back from remy.db
             let history, gate = sessions.GetOrAdd($"{acct.Id}:{sid}", fun _ -> Memory.toHistory (Memory.recall acct.Id sid), new SemaphoreSlim(1))
             do! gate.WaitAsync()
+            Sprite.Background.hold ()
             try
                 try
                     let lib = currentLib ()
@@ -321,6 +322,7 @@ let main args =
                     return Results.Json({| error = "Claude API error." |}, statusCode = 502)
             finally
                 Progress.finish body.progress_id
+                Sprite.Background.release ()
                 gate.Release() |> ignore
         })).RequireRateLimiting("ask") |> ignore
 

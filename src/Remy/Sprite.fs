@@ -101,3 +101,16 @@ let keepAwake (name: string) (work: unit -> Task<'T>) : Task<'T> =
                         try (delete n).Wait() with _ -> ()
                 release ()
     }
+
+/// Background jobs (learning a recording, forging a word) step aside while a reply is being made:
+/// their processes are paused, so the reply has the whole machine, and carry on when it is done.
+module Background =
+    let private gate = obj ()
+    let private pids = System.Collections.Generic.HashSet<int>()
+    let mutable private holds = 0
+    let private signal (name: string) (pid: int) =
+        try (use p = System.Diagnostics.Process.Start("kill", $"-{name} {pid}") in p.WaitForExit 1000 |> ignore) with _ -> ()
+    let register (pid: int) = lock gate (fun () -> pids.Add pid |> ignore; if holds > 0 then signal "STOP" pid)
+    let unregister (pid: int) = lock gate (fun () -> pids.Remove pid |> ignore)
+    let hold () = lock gate (fun () -> holds <- holds + 1; if holds = 1 then (for p in pids do signal "STOP" p))
+    let release () = lock gate (fun () -> holds <- max 0 (holds - 1); if holds = 0 then (for p in pids do signal "CONT" p))

@@ -113,11 +113,13 @@ let private runIngest (args: string list) (timeout: TimeSpan) (kind: string) : T
     task {
         // Low CPU priority, so transcription doesn't slow down replies.
         let psi = ProcessStartInfo("nice", RedirectStandardOutput = true, RedirectStandardError = true)
-        for a in [ "-n"; "10"; python; ingestScript ] @ args do psi.ArgumentList.Add a
-        psi.Environment["WHISPER_THREADS"] <- "6"
-        psi.Environment["ALIGN_THREADS"] <- "6"
+        for a in [ "-n"; "19"; python; ingestScript ] @ args do psi.ArgumentList.Add a
+        psi.Environment["WHISPER_THREADS"] <- "4"
+        psi.Environment["ALIGN_THREADS"] <- "4"
         psi.Environment["REMY_INGEST_KIND"] <- kind
         use p = Process.Start psi
+        Sprite.Background.register p.Id
+        use _registered = { new IDisposable with member _.Dispose() = Sprite.Background.unregister p.Id }
         use cts = new CancellationTokenSource(timeout)
         let out = p.StandardOutput.ReadToEndAsync()
         let err = p.StandardError.ReadToEndAsync()
