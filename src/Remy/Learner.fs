@@ -148,6 +148,10 @@ it wanted to say to someone, or common everyday words it should know.
 Find LibriVox chapters likely to contain the target words, spoken naturally, and add them to Remy's library:
 1. Use what you know of public-domain literature (pre-1930 books): which book, and which chapter, uses each word?
    For example "turkey" is in A Christmas Carol, Stave 5. Prefer chapters that would contain several targets.
+   For words of machines, space and science (robot, rocket, computer, radar, atomic, planet, engine), think of
+   public-domain science fiction: LibriVox's many "Short Science Fiction Collection" volumes (1950s magazine stories,
+   10 to 40 minutes each), H. Beam Piper, Harry Harrison, early Philip K. Dick, Murray Leinster, H. G. Wells,
+   Jules Verne, Edgar Rice Burroughs, and Karel Capek's R.U.R.
 2. search_librivox for the book, then list_sections to see its chapters and their lengths.
 3. add_section the most promising chapter. Prefer shorter chapters (under 30 minutes) and single-reader recordings.
    Each add takes a few minutes and reports which targets it contained. You can add at most the number of chapters

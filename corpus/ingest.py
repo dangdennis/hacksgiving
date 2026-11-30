@@ -10,6 +10,7 @@
                                             health, education, arts)
   ingest.py voa-add <show> <mp3 url> [targets...]   the same pipeline for one VOA episode
   ingest.py voa-seed <n>                    add n new VOA episodes, taking the shows in turn
+  ingest.py scifi-seed <n>                  add n short stories from LibriVox's science fiction collections
 
 Two sources are accepted. LibriVox (items in the Internet Archive's "librivoxaudio" collection)
 releases every recording into the public domain. Voice of America Learning English is modern
@@ -232,6 +233,38 @@ def cmd_voa_seed(n):
     return {"added": added, "skipped": skipped}
 
 
+def cmd_scifi_seed(n):
+    """Add up to n stories (6 to 30 minutes each) from LibriVox's "Short Science Fiction Collection" volumes,
+    one from each volume in turn, skipping what the library already has."""
+    con = db.connect()
+    have = {(r[0], r[1]) for r in con.execute("SELECT item, file FROM sources WHERE item IS NOT NULL")}
+    url = "https://archive.org/advancedsearch.php?" + urllib.parse.urlencode(
+        {"q": 'collection:librivoxaudio AND title:("short science fiction collection")', "fl[]": ["identifier"],
+         "rows": 40, "sort[]": "downloads desc", "output": "json"}, doseq=True)
+    items = [d["identifier"] for d in get_json(url)["response"]["docs"]]
+    queues = {}
+    for item in items[:14]:
+        try:
+            secs = cmd_sections(item)["sections"]
+        except Exception:
+            continue
+        queues[item] = [x for x in secs if x["minutes"] and 6 <= x["minutes"] <= 30 and (item, x["file"]) not in have]
+    added, skipped = [], []
+    while len(added) < n and any(queues.values()):
+        for item in list(queues):
+            if len(added) >= n or not queues[item]:
+                continue
+            sec = queues[item].pop(0)
+            try:
+                r = cmd_add(item, sec["file"], [])
+                added.append({"title": r["title"], "words": r["words"], "new_words": r["new_word_count"]})
+                print(f"scifi + {r['title']}: {r['words']} words, {r['new_word_count']} new", file=sys.stderr, flush=True)
+            except Exception as e:
+                skipped.append({"title": sec["title"], "why": str(e)})
+                print(f"scifi - {sec['title']}: {e}", file=sys.stderr, flush=True)
+    return {"added": added, "skipped": skipped}
+
+
 def main(argv):
     try:
         if len(argv) >= 2 and argv[0] == "search":
@@ -246,6 +279,8 @@ def main(argv):
             out = cmd_voa_add(argv[1], argv[2], argv[3:])
         elif len(argv) == 2 and argv[0] == "voa-seed":
             out = cmd_voa_seed(int(argv[1]))
+        elif len(argv) == 2 and argv[0] == "scifi-seed":
+            out = cmd_scifi_seed(int(argv[1]))
         else:
             out = {"error": __doc__}
     except Exception as e:  # report to the caller (the learner agent) instead of crashing
