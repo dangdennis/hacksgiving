@@ -29,7 +29,7 @@ let private craftText = """2. Be quick: the listener is waiting, and every turn 
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
    works. A clip marked "pieced_together" is a word you built from parts of other words: it sounds rougher, so keep it
    for a name or key word the answer really needs. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
-5. Finish with the JSON reply ("facts" is an empty string unless you were told otherwise). "clips" is the clip ids in playback order. "intended" is a caption for the spliced
+5. Finish with the JSON reply ("facts" and "sound" are empty strings unless you were told otherwise). "clips" is the clip ids in playback order. "intended" is a caption for the spliced
    audio: what those clips together mean, in plain English, in {speaker}'s voice. It must match the audio: say only what
    the clips convey, with nothing added, even if you wanted to say more. Keep it about as long as the audio. Do not
    mention the clip library, recordings or missing words in it.
@@ -45,7 +45,17 @@ For each message:
 1. Decide what you want to say: a short, genuinely helpful answer, one or two sentences, in your warm, eager character.
 """
 
-let systemPrompt = remyIntro + craft "Remy"
+/// Like the robot in the films who lost his voice, Remy sometimes answers with a sound alone.
+let private soundOnly = """
+
+Sometimes a sound says it all. When the listener's message needs no words (a yes-or-no question you can simply
+answer, thanks, a goodbye, a joke to laugh at, something sad to sympathise with, or something that baffles you),
+you may answer with only one of your own robot sounds: call no tools, return "clips" as an empty list, set "sound"
+to one of yes, no, happy, sad, thanks, laugh, puzzled, and make "intended" a few words in brackets saying what the
+sound means, such as "(a bright chirp: yes!)". Do this now and then, not as a habit: never twice in a row, and
+never when the listener asked for information or wants a real answer."""
+
+let systemPrompt = remyIntro + craft "Remy" + soundOnly
 
 let private onAirText = """ You cannot speak on your own: your voice is spliced
 together from snippets of old public-domain recordings (radio broadcasts, audiobooks, speeches and mission audio),
@@ -93,8 +103,9 @@ let outputFormat =
                       "properties",
                       schema {| intended = {| ``type`` = "string" |}
                                 clips = {| ``type`` = "array"; items = {| ``type`` = "string" |} |}
-                                facts = {| ``type`` = "string" |} |}
-                      "required", schema [| "intended"; "clips"; "facts" |]
+                                facts = {| ``type`` = "string" |}
+                                sound = {| ``type`` = "string"; enum = [| ""; "yes"; "no"; "happy"; "sad"; "thanks"; "laugh"; "puzzled" |] |} |}
+                      "required", schema [| "intended"; "clips"; "facts"; "sound" |]
                       "additionalProperties", schema false ]))
 
 let private clipJson (lib: Library) (c: Clip) =
@@ -185,7 +196,7 @@ let private findMeaning (lib: Library) (embedQuery: string -> Task<float32[] opt
 type ReplyEffort = { Steps: int; CoverCalls: int; MissingFirst: int option; MissingTotal: int }
 
 /// Facts: exact figures and names Claude looked up, which the spliced audio can only say roughly ("" if none).
-type Reply = { Intended: string; Clips: Clip list; Facts: string; Note: string option; Effort: ReplyEffort }
+type Reply = { Intended: string; Clips: Clip list; Facts: string; Sound: string; Note: string option; Effort: ReplyEffort }
 
 let private noEffort = { Steps = 0; CoverCalls = 0; MissingFirst = None; MissingTotal = 0 }
 
@@ -223,6 +234,7 @@ let private parseReply (lib: Library) (json: string) =
     { Intended = r.GetProperty("intended").GetString()
       Clips = clips
       Facts = (match r.TryGetProperty "facts" with | true, f when f.ValueKind = JsonValueKind.String -> f.GetString().Trim() | _ -> "")
+      Sound = (match r.TryGetProperty "sound" with | true, f when f.ValueKind = JsonValueKind.String -> f.GetString().Trim() | _ -> "")
       Note = if dropped > 0 then Some $"{dropped} invalid clip id(s) dropped" else None
       Effort = noEffort }
 
@@ -328,12 +340,12 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                     | Some (text, clips, _) ->
                         progress $"Picked {clips.Length} clips from {clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
                         history.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
-                        history.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(JsonSerializer.Serialize {| intended = text; clips = clips |> List.map _.Id; facts = "" |}))))
+                        history.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(JsonSerializer.Serialize {| intended = text; clips = clips |> List.map _.Id; facts = ""; sound = "" |}))))
                         while history.Count > 20 do history.RemoveRange(0, 2)
-                        result <- Some { Intended = text; Clips = clips; Facts = ""; Note = None; Effort = noEffort }
+                        result <- Some { Intended = text; Clips = clips; Facts = ""; Sound = ""; Note = None; Effort = noEffort }
                     | None -> ()
             | "refusal" ->
-                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Facts = ""; Note = Some "refusal"; Effort = noEffort }
+                result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Facts = ""; Sound = ""; Note = Some "refusal"; Effort = noEffort }
             | "end_turn" ->
                 let reply = parseReply lib (finalText resp)
                 progress $"Picked {reply.Clips.Length} clips from {reply.Clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
@@ -344,8 +356,8 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                 while history.Count > 20 do history.RemoveRange(0, 2)
                 result <- Some reply
             | other ->
-                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Facts = ""; Note = Some $"stop_reason {other}"; Effort = noEffort }
-        let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Facts = ""; Note = Some "step limit"; Effort = noEffort }
+                result <- Some { Intended = "(Remy's radio cut out.)"; Clips = []; Facts = ""; Sound = ""; Note = Some $"stop_reason {other}"; Effort = noEffort }
+        let reply = result |> Option.defaultValue { Intended = "(Remy got lost tuning the dial.)"; Clips = []; Facts = ""; Sound = ""; Note = Some "step limit"; Effort = noEffort }
         return { reply with Effort = { Steps = step; CoverCalls = coverCalls.Value; MissingFirst = missingFirst.Value; MissingTotal = missing.Count } }
     }
 

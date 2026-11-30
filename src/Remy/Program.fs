@@ -286,6 +286,16 @@ let main args =
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
                     let mutable mood = Mood.neutral
+                    if reply.Clips.IsEmpty && reply.Sound <> "" then
+                        // an answer in sound alone: a chirp for yes, a wind-down for sad
+                        progress "Answering with a sound…"
+                        let m = { Mood.neutral with mood = (match reply.Sound with "sad" | "no" -> "shy" | "puzzled" -> "confused" | _ -> "happy"); by = "sound" }
+                        mood <- m
+                        let moodJson = Text.Json.JsonSerializer.Serialize m
+                        let! mp3, tl = Render.sound reply.Sound (Robot.hash body.message)
+                        timeline <- tl
+                        replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3; Timeline = tl; Mood = moodJson }
+                        Memory.remember acct.Id sid body.message reply.Intended [] moodJson
                     if not reply.Clips.IsEmpty then
                         // TypeSafe AI decides Remy's mood: it shapes the gestures and the robot's face
                         progress "TypeSafe AI is choosing Remy's mood…"

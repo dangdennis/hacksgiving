@@ -287,17 +287,23 @@ let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : 
     let seed = fnv (clips |> List.map _.Id |> String.concat "|")
     let rng = Random seed
     let segments =
-        [ yield Fx((if rng.Next 2 = 0 then Tune else BootUp), rng.Next())
+        // Sounds are reactions, not separators: one before the reply and one after, fitted to the mood
+        // (warm moments warble, technical ones scan and glitch, otherwise the dial tunes in and winds down).
+        let warm, digital = defaultArg bias (0.3, 0.3)
+        let opening = if warm >= 0.6 then Warble elif digital >= 0.6 then Scan elif rng.Next 2 = 0 then Tune else BootUp
+        let closing = if warm >= 0.6 then Warble elif digital >= 0.6 then Glitch elif rng.Next 2 = 0 then PowerDown else WindDown
+        [ yield Fx(opening, rng.Next())
           let mutable previous = None
           for i, c in List.indexed clips do
               if i > 0 then
                   // Smooth by default: a breath between phrases. The robot's sounds open and close the reply;
                   // REMY_GAP_SOUNDS=1 puts them back between phrases too.
-                  let g = if gapSounds then pickGap rng bias previous else Pause
+                  // between phrases: a breath, or a blip of static when the dial moves to another recording
+                  let g = if gapSounds then pickGap rng bias previous elif clips[i - 1].Source.Id <> c.Source.Id then Static else Pause
                   previous <- Some g
                   yield Fx(g, rng.Next())
               yield Speech c
-          yield Fx((if rng.Next 2 = 0 then PowerDown else WindDown), rng.Next()) ]
+          yield Fx(closing, rng.Next()) ]
     let timeline =
         let mutable t = 0.0
         [ for seg in segments do
@@ -329,6 +335,36 @@ let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : 
     task {
         let! mp3 = finish args chains labels
         return mp3, timeline
+    }
+
+/// A reply made of sound alone ("yes", "no", "happy", "sad", "thanks", "laugh", "puzzled"): two or three gestures.
+let sound (name: string) (seed: int) : Task<byte[] * Segment' list> =
+    let gestures =
+        match name with
+        | "yes" -> [ Tune; Warble ]
+        | "no" -> [ Glitch; WindDown ]
+        | "happy" -> [ Warble; Transform; Warble ]
+        | "sad" -> [ Hydraulic; WindDown ]
+        | "thanks" -> [ Warble; Tune ]
+        | "laugh" -> [ Warble; Glitch; Warble ]
+        | _ -> [ Scan; Static; Scan ]
+    let args = ResizeArray<string>([ "-nostdin"; "-v"; "error" ])
+    let chains = ResizeArray<string>()
+    let next = ref 0
+    let mutable t = 0.0
+    let timeline = ResizeArray<Segment'>()
+    let labels =
+        [ for i, g in List.indexed gestures do
+            let label = $"r{i}"
+            let sd = seed + i * 7919
+            addGesture args chains next g sd label ""
+            let d = gestureSeconds g sd ""
+            timeline.Add { Start = Math.Round(t, 3); End = Math.Round(t + d, 3); Kind = "gesture"; Source = ""; Text = ""; Gesture = (sprintf "%A" g).ToLowerInvariant() }
+            t <- t + d
+            yield label ]
+    task {
+        let! mp3 = finish args chains labels
+        return mp3, List.ofSeq timeline
     }
 
 /// Every gesture once, with pauses between: for auditioning the palette

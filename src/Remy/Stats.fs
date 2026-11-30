@@ -14,7 +14,7 @@ let record (reply: Agent.Reply) (seconds: float) =
         | Some "refusal" -> "refusal"
         | Some "step limit" -> "step_limit"
         | Some n when n.StartsWith "stop_reason" -> "error"
-        | _ -> if reply.Clips.IsEmpty then "error" else "spoke"
+        | _ -> if reply.Clips.IsEmpty && reply.Sound = "" then "error" else "spoke"
     try
         use con = Db.openConn ()
         Db.exec con
