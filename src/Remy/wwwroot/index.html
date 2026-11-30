@@ -75,6 +75,9 @@
   .hint { text-align:center; color:var(--muted); font-size:.86rem; min-height:1.4em; margin:8px 0 0; letter-spacing:.02em; }
 
   /* typing instead, signing in */
+  .tries { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:14px auto 0; max-width:640px; }
+  .tries button { font:500 .7rem/1.2 var(--mono); text-transform:uppercase; letter-spacing:.05em; color:var(--muted); background:transparent; border:1px solid var(--line); border-radius:999px; padding:7px 12px; cursor:pointer; transition:color .15s, border-color .15s; }
+  .tries button:hover, .tries button:focus-visible { color:var(--fg); border-color:var(--muted); }
   button.go.alt { background:transparent; color:var(--fg); border:1px solid var(--line); }
   form.row { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:10px auto 0; width:100%; max-width:560px; animation:rise .3s ease-out; }
   input { flex:1; min-width:0; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
@@ -152,6 +155,7 @@
         <input id="q" autocomplete="off" placeholder="Ask Remy…" aria-label="Ask Remy" required>
         <button class="go" id="b">Send</button>
       </form>
+      <div class="tries" id="tries" aria-label="Things to ask"></div>
     </div>
 
     <form class="row" id="signin" hidden>
@@ -438,6 +442,18 @@
     if (on) $('q').focus();
   }
   $('typeBtn').addEventListener('click', () => openTyping($('f').hidden));
+  // things to try: a tap puts the question in the box, ready to send
+  for (const [label, text] of [
+    ['Who are you?', 'Who are you, and why do you talk like this?'],
+    ['Weather', "What's the weather in New York today?"],
+    ['The news', "What's in the news today?"],
+    ['A joke', 'Tell me a joke.'],
+    ['Advice', 'I have a big day tomorrow. Any advice?'],
+    ['Remember me', 'My name is Sam and I love jazz. Remember that.']]) {
+    const b = el('button', null, label); b.type = 'button'; b.title = text;
+    b.addEventListener('click', () => { openTyping(true); $('q').value = text; $('q').focus(); });
+    $('tries').append(b);
+  }
   $('replay').addEventListener('click', () => { unlock(); if (shown) playReply(shown); });
 
   // ---------- sharing: save a reply and show a link (the question only if ticked) ----------
