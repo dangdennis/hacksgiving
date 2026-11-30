@@ -24,7 +24,8 @@ let radioDailyUsd = envUsd "REMY_RADIO_DAILY_USD" 1.0
 /// USD per million tokens: (input, output, cache read, cache write). Estimates for budgeting;
 /// a request a fallback model served is still priced as the requested model.
 let private prices (model: string) =
-    if model.StartsWith "claude-opus-5-5" then 4.0, 20.0, 0.20, 5.0
+    if model.StartsWith "claude-opus-5-5" && Environment.GetEnvironmentVariable "REMY_FAST" <> "0" then 8.0, 40.0, 0.40, 10.0   // fast mode: twice the price
+    elif model.StartsWith "claude-opus-5-5" then 4.0, 20.0, 0.20, 5.0
     elif model.StartsWith "claude-sonnet-5-5" then 2.0, 10.0, 0.10, 2.5
     elif model.StartsWith "claude-haiku-5-5" then 0.10, 0.50, 0.01, 0.125
     else 5.0, 25.0, 0.50, 6.25 // unknown: assume a pricier model

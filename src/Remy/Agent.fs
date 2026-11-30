@@ -12,6 +12,8 @@ open Remy.Corpus
 
 let model = Environment.GetEnvironmentVariable "REMY_MODEL" |> Option.ofObj |> Option.defaultValue "claude-opus-5-5"
 let maxSteps = 12
+/// Fast mode: the same model with much quicker output, at twice the price (REMY_FAST=0 turns it off).
+let fastMode = Environment.GetEnvironmentVariable "REMY_FAST" <> "0" && model.StartsWith "claude-opus-5-5"
 
 /// Steps 2-5: how to build a line from the clip library (shared by Remy and the radio hosts).
 let private craftText = """2. Be quick: the listener is waiting, and every turn costs seconds. In your FIRST turn, call both tools at once:
@@ -252,6 +254,7 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
         let allTools = tools @ extras.Tools
         let mutable result = None
         let mutable step = 0
+        let mutable usedWorld = false   // a lookup was made: the answer needs Claude to read it
         progress "Deciding what to say…"
         while result.IsNone && step < steps do
             step <- step + 1
@@ -263,7 +266,8 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                     Messages = List.ofSeq messages,
                     Tools = allTools,
                     Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
-                    OutputConfig = BetaOutputConfig(Effort = Effort.Medium, Format = outputFormat),
+                    OutputConfig = BetaOutputConfig(Effort = Effort.Low, Format = outputFormat),
+                    Speed = (if fastMode then Speed.Fast else Speed.Standard),
                     Betas = [ "server-side-fallback-2026-07-01" ],
                     Fallbacks = BetaFallbacksParam(Default()),
                     // each step resends the growing conversation: cache it (cached input costs ~5%)
@@ -295,7 +299,7 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                             | _ -> ()
                             let work =
                                 match extras.Run tu.Name tu.Input with
-                                | Some t -> t
+                                | Some t -> usedWorld <- true; t
                                 | None when tu.Name = "find_meaning" -> findMeaning lib embedQuery progress tu.Input
                                 | None -> Task.FromResult(runTool lib wish progress tu.Name tu.Input)
                             yield tu.ID, work
@@ -306,6 +310,28 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                     let content, isErr = work.Result
                     results.Add(BetaContentBlockParam(BetaToolResultBlockParam(ToolUseID = id, Content = BetaToolResultBlockParamContent content, IsError = isErr)))
                 messages.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam results)))
+                // The quick way out: if one of the wordings Claude just proposed is wholly on tape, in phrases
+                // (at most one single word, nothing pieced together), say it now and save a whole round trip.
+                if not usedWorld then
+                    let ready =
+                        [ for b in resp.Content do
+                            match b.TryPickToolUse() with
+                            | true, tu when tu.Name = "cover_text" ->
+                                for text in strings tu.Input "texts" "text" do
+                                    let cover = lib.Cover text
+                                    let clips = cover |> List.choose (function Choice1Of2 c -> Some c | _ -> None)
+                                    let singles = clips |> List.filter _.IsSingleWord |> List.length
+                                    if clips.Length = cover.Length && clips.Length >= 2 && clips.Length <= 12 && singles <= 1 && not (clips |> List.exists _.IsPieced) then
+                                        yield text, clips, singles
+                            | _ -> () ]
+                    match ready |> List.sortBy (fun (_, clips, singles) -> singles * 10 + clips.Length) |> List.tryHead with
+                    | Some (text, clips, _) ->
+                        progress $"Picked {clips.Length} clips from {clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
+                        history.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))
+                        history.Add(BetaMessageParam(BetaAssistantMessageParam(Content = BetaMessageContentParam(JsonSerializer.Serialize {| intended = text; clips = clips |> List.map _.Id; facts = "" |}))))
+                        while history.Count > 20 do history.RemoveRange(0, 2)
+                        result <- Some { Intended = text; Clips = clips; Facts = ""; Note = None; Effort = noEffort }
+                    | None -> ()
             | "refusal" ->
                 result <- Some { Intended = "(Remy declined to answer that one.)"; Clips = []; Facts = ""; Note = Some "refusal"; Effort = noEffort }
             | "end_turn" ->
