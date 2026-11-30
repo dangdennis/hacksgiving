@@ -101,3 +101,8 @@ The stats page (`/stats.html`) answers this in three ways:
 1. **Coverage of everyday English:** the share of the 100, 500, 1,000 and 3,000 most common English words that Remy can say. The word list comes from the `wordfreq` package and is loaded into `remy.db` on the Sprite (`corpus/common_words.py`); it isn't committed, because its data is CC BY-SA. Modern words like "video" will never be in pre-1930 recordings, so 100% isn't the goal.
 2. **How hard Claude works per reply,** over the last 100 replies: how often the first draft had every word, rewording attempts, missing words, the share of single-word clips, and reply time. Only counts are stored (the `replies` table), never questions.
 3. **New words per learned chapter:** each chapter adds fewer new words than the last, so a chapter that adds only a handful means more audio helps little.
+
+
+## A second source: Voice of America
+
+LibriVox books are old texts, so they lack modern words. `corpus/ingest.py` also takes episodes of Voice of America Learning English (`voa-list`, `voa-add`, `voa-seed <n>`): modern speech, read slowly and clearly. Material VOA produces itself is in the public domain (credit: Voice of America); a story whose page credits the Associated Press, Reuters or AFP is refused. Episodes go through the same pipeline as a LibriVox chapter (download, Whisper, forced alignment, phrase vectors) and are stored as sources `voa-<hash>`.
