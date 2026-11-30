@@ -118,7 +118,7 @@ let page (origin: string) (s: Shared) =
 </style>
 <script type="importmap">
 { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
@@ -159,7 +159,7 @@ let page (origin: string) (s: Shared) =
     [...line.children].forEach((c, k) => { c.classList.toggle('on', k === i); if (i >= 0) c.classList.toggle('done', k < i); });
   });
   try {
-    const { createRobot, webglAvailable } = await import('/robot.js?v=7');
+    const { createRobot, webglAvailable } = await import('/robot.js?v=8');
     if (webglAvailable()) {
       const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
       timeline = d.timeline; mood = d.mood;

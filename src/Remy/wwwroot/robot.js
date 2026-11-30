@@ -27,7 +27,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { paintWorld, worldFor, rarity, rank, kit, MOTION, DAYLIT, LIGHTS, REFLECT } from './worlds.js?v=6';
+import { paintWorld, worldFor, rarity, rank, kit, MOTION, DAYLIT, LIGHTS, REFLECT } from './worlds.js?v=8';
 
 // wet streets, water and polished floors mirror the robot: only the robot (the painted world shows through), fading with distance
 const MIRROR = {
@@ -935,10 +935,11 @@ export async function createRobot(container, spec, opts = {}) {
   const w = container.clientWidth || 320, h = container.clientHeight || 260;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const phone = matchMedia('(pointer: coarse)').matches;   // phones and tablets get lighter settings
-  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.25 : 2));
   renderer.setSize(w, h);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = !phone;   // shadows redraw the whole robot every frame: too much for a phone
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.classList.remove('ready', 'leaving');
   container.replaceChildren(renderer.domElement);
   renderer.domElement.style.display = 'block'; renderer.domElement.style.borderRadius = 'inherit';
@@ -990,7 +991,7 @@ export async function createRobot(container, spec, opts = {}) {
   function paintBackdrop(aspect) {
     for (const b of backdrop) { camera.remove(b.mesh); b.mesh.material.map.dispose(); b.mesh.material.dispose(); b.mesh.geometry.dispose(); }
     backdrop.length = 0; paintedAspect = aspect;
-    const painted = paintWorld(worldKey, spec.seed || 1, aspect, false);
+    const painted = paintWorld(worldKey, spec.seed || 1, aspect, false, phone ? { scale: 0.6, flat: true } : null);
     [...painted.layers, painted.front].forEach((cv, i) => {
       const front = i === painted.layers.length, D = front ? 1.2 : 30 - i;
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
@@ -999,7 +1000,7 @@ export async function createRobot(container, spec, opts = {}) {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span * aspect, span), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: !front }));
       mesh.position.z = -D; mesh.renderOrder = front ? 20 : -20 + i; camera.add(mesh);
       mesh.material.color.copy(front ? new THREE.Color(1, 1, 1) : daylight);
-      backdrop.push({ mesh, span, aspect, front, i, fx: front ? null : cv.fx, k: front ? 1 : 0.12 + 0.88 * i / (painted.layers.length - 1) });
+      backdrop.push({ mesh, span, aspect, front, i, fx: front ? null : cv.fx, k: front ? 1 : painted.layers.length > 1 ? 0.12 + 0.88 * i / (painted.layers.length - 1) : 0.3 });
     });
   }
   paintBackdrop(w / h);
@@ -1112,6 +1113,7 @@ export async function createRobot(container, spec, opts = {}) {
   for (const o of meshes) {
     const m = o.material; if (!m || !m.isMeshStandardMaterial || m.transparent || m.emissiveIntensity > 0.2 && m.emissive.getHex()) continue;
     if (!dark.has(m)) { dark.add(m); if (!roll.finish) { { const hsl = {}; m.color.getHSL(hsl); m.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.6 + 0.1), hsl.l * 0.3); } m.metalness = Math.max(m.metalness, 0.55); m.roughness = Math.min(m.roughness, 0.5); } }
+    if (phone) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.14) continue; }   // phones skip the smallest parts' outlines
     const lines = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 32), lineMat); lines.raycast = () => {}; o.add(lines);
   }
 
@@ -1151,7 +1153,7 @@ export async function createRobot(container, spec, opts = {}) {
   const smooth = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: phone ? 2 : 4 });
   const composer = new EffectComposer(renderer, smooth);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.45, 0.5, 0.95); composer.addPass(bloom);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(phone ? w / 2 : w, phone ? h / 2 : h), 0.45, 0.5, 0.95); composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
   // ---------- ray-traced idle portrait ----------

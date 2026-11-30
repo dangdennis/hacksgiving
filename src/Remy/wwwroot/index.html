@@ -109,13 +109,14 @@
   .plate { position:absolute; left:18px; bottom:14px; z-index:2; display:flex; flex-direction:column; gap:4px; padding:8px 13px; border-radius:10px; background:rgba(0,0,0,.6); border:1px solid var(--line); backdrop-filter:blur(8px); font:500 .66rem/1.3 var(--mono); text-transform:uppercase; letter-spacing:.07em; color:var(--muted); pointer-events:none; }
   .plate b { font:500 1.05rem/1.1 var(--display); letter-spacing:-.03em; text-transform:none; color:var(--fg); }
   .plate.uncommon { border-color:#5fd0c5; } .plate.rare { border-color:#cfd8e6; box-shadow:0 0 18px rgba(207,216,230,.25); } .plate.legendary { border-color:#ffc64a; box-shadow:0 0 22px rgba(255,198,74,.4); } .plate.legendary b { color:#ffd77a; } .plate.mythic { border-color:#ff6a2a; box-shadow:0 0 24px rgba(255,106,42,.45); } .plate.mythic b { color:#ffa56b; }
+  @media (max-width:520px) { #signin input { flex:1 1 100%; } #signin button { flex:1 1 40%; } }
   @media (max-width:520px) { .plate { left:50%; transform:translateX(-50%); bottom:6px; padding:4px 11px; flex-direction:row; gap:8px; align-items:baseline; white-space:nowrap; font-size:.66rem; max-width:94%; overflow:hidden; } .plate b { font-size:.82rem; } }
   @media (max-width:520px) { .orb { width:88px; height:88px; } .dock { gap:22px; } .stage-box { height:clamp(280px, 46dvh, calc(100dvh - 330px)); } .say { min-height:7em; } }
   @media (prefers-reduced-motion: reduce) { .orb { transition:none; transform:none; } .spoken, .acts, form.row, #history { animation:none; } }
 </style>
 <script type="importmap">
   { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
@@ -193,7 +194,7 @@
     if (robotLoading) return robotLoading;
     robotLoading = (async () => {
       try {
-        const { createRobot, webglAvailable } = await import('/robot.js?v=7');
+        const { createRobot, webglAvailable } = await import('/robot.js?v=8');
         const stage = $('stage');
         if (!webglAvailable()) { stage.classList.add('plain'); $('face').hidden = false; return; }   // a simple face instead
         const spec = await (await fetch('/api/robot')).json();
@@ -202,7 +203,7 @@
         robot.setThinking(state === 'thinking');
         if (robot.palette) { lobes = robot.palette; orb.style.setProperty('--glow', lobes[0].join(',')); }
         // who this is: its number, what it rolled, its temperament and standing
-        const { identity, rarity, rank, WORLDS } = await import('/worlds.js?v=6');
+        const { identity, rarity, rank, WORLDS } = await import('/worlds.js?v=8');
         const id = identity(spec.seed), roll = rarity(spec.seed), plate = $('plate');
         const bits = [roll.key !== 'common' ? `${roll.name}${roll.perk ? ' · ' + roll.perk : ''}` : null, robot.kit?.name, spec.temper?.name, rank(spec.replies)[1]].filter(Boolean);
         plate.replaceChildren(el('b', null, id.name), el('span', null, bits.join(' · ')));

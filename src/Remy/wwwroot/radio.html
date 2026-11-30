@@ -70,7 +70,7 @@
 </style>
 <script type="importmap">
   { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
@@ -305,7 +305,7 @@ function showStage() {
     const hosts = await (await fetch('/api/radio/hosts')).json();
     const box = $('hosts');
     let createRobot = null, ok = false;
-    try { const m = await import('/robot.js?v=7'); ok = m.webglAvailable(); createRobot = m.createRobot; } catch (e) { console.error('robot', e); }
+    try { const m = await import('/robot.js?v=8'); ok = m.webglAvailable(); createRobot = m.createRobot; } catch (e) { console.error('robot', e); }
     for (const h of hosts) {
       const fig = document.createElement('figure'); fig.className = 'host';
       const stage = document.createElement('div'); stage.className = 'stage';

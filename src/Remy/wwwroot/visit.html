@@ -38,7 +38,7 @@
 </style>
 <script type="importmap">
   { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
@@ -60,7 +60,7 @@
     if (!res?.ok) fail('There is no robot here.');
     else {
       const { robot: spec, mine } = await res.json();
-      const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=7'), import('/worlds.js?v=6')]);
+      const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=8'), import('/worlds.js?v=8')]);
       const id = identity(spec.seed), roll = rarity(spec.seed), carried = kit(spec.seed), world = WORLDS.find(w => w.key === worldFor(spec.seed)).name;
       document.title = id.name;
       const about = $('about'), chips = el('div', 'chips');

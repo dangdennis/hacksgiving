@@ -6,6 +6,7 @@
 
 let LW = 880; const LH = 660;   // each layer, in pixels; the width follows the stage's shape
 let shadows = true;
+let S = 1;   // how finely the layers are painted (phones paint smaller ones)
 
 export const WORLDS = [
   { key: 'nebula', name: 'Deep space' }, { key: 'lunar', name: 'Lunar' }, { key: 'alpine', name: 'Alpine' },
@@ -20,11 +21,11 @@ function rng(seed) {
 /** One painted layer. `fx` says how robot.js moves it: scroll [x, y] (widths a second; the layer must tile),
  *  bob [x, y, speed], pulse [depth, speed] of its brightness, hue (colour cycling speed), breathe (slow swell),
  *  voice (brightens with Remy's voice), flash (lit by lightning), bolt (only seen in a lightning flash). */
-function layer(draw, fx = null) { const c = document.createElement('canvas'); c.width = LW; c.height = LH; const g = c.getContext('2d', { willReadFrequently: true }); draw(g); nocturne(g); c.fx = fx; return c; }
+function layer(draw, fx = null) { const c = document.createElement('canvas'); c.width = Math.round(LW * S); c.height = Math.round(LH * S); const g = c.getContext('2d', { willReadFrequently: true }); g.scale(S, S); draw(g); nocturne(g); c.fx = fx; return c; }
 /** The house look: light on black. A painted layer keeps its shapes, but only its brightest parts stay lit, in strong colour. */
 function nocturne(g) {
   g.setTransform(1, 0, 0, 1, 0, 0);
-  const img = g.getImageData(0, 0, LW, LH), d = img.data;
+  const img = g.getImageData(0, 0, g.canvas.width, g.canvas.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     if (!d[i + 3]) continue;
     const r = d[i], gr = d[i + 1], b = d[i + 2], l = (r * 0.299 + gr * 0.587 + b * 0.114) / 255;
@@ -574,10 +575,17 @@ const SKY_FX = { aurora: { scroll: [0.005, 0], pulse: [0.3, 0.45], voice: 1 }, l
 const NO_SKY = { reef: true, workshop: true };   // no open sky: these get lanterns instead
 
 /** The layers of one world, back to front, for a seed, painted to the stage's shape. */
-export function paintWorld(key, seed, aspect = 4 / 3, shadow = true) {
-  LW = Math.round(LH * Math.max(0.7, Math.min(3.2, aspect))); shadows = shadow;
+export function paintWorld(key, seed, aspect = 4 / 3, shadow = true, opts = null) {
+  LW = Math.round(LH * Math.max(0.7, Math.min(3.2, aspect))); shadows = shadow; S = opts?.scale || 1;
   const world = PAINT[key](rng((seed ^ 0x77a1) >>> 0)), extra = rarity(seed).sky;
   if (extra) world.layers.splice(1, 0, layer(g => EXTRAS[extra](g, rng((seed ^ 0x51f7) >>> 0)), SKY_FX[extra] || null));
+  if (opts?.flat) {
+    // one picture instead of a stack: far less for a phone to draw each frame (no sliding layers, no layer motion)
+    const flat = document.createElement('canvas'); flat.width = world.layers[0].width; flat.height = world.layers[0].height;
+    const g = flat.getContext('2d'); for (const l of world.layers) if (!l.fx?.bolt) g.drawImage(l, 0, 0);
+    flat.fx = null; world.layers = [flat];
+  }
+  S = 1;
   return world;
 }
 /** How the weather in front drifts (texture widths and heights a second). */
