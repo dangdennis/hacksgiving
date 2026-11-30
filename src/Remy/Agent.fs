@@ -28,7 +28,7 @@ let private craftText = """2. Be quick: the listener is waiting, and every turn 
    cover_text returns few or none of them (they are marked "single_word": true). Never use a lone function word
    such as "my", "a", "the", "to" or "I"; at most two single content words per reply, and only when nothing else
    works. A clip marked "pieced_together" is a word you built from parts of other words: it sounds rougher, so keep it
-   for a name or key word the answer really needs. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 3 to 10 clips.
+   for a name or key word the answer really needs. Broken grammar is fine and in character, but the listener must still get the meaning. Aim for 5 to 12 clips.
 5. Finish with the JSON reply ("facts" and "sound" are empty strings unless you were told otherwise). "clips" is the clip ids in playback order. "intended" is a caption for the spliced
    audio: what those clips together mean, in plain English, in {speaker}'s voice. It must match the audio: say only what
    the clips convey, with nothing added, even if you wanted to say more. Keep it about as long as the audio. Do not
@@ -42,7 +42,9 @@ You can only talk by playing back snippets of old public-domain recordings: radi
 mission audio. Your reply is built entirely from those clips, spliced together with bursts of radio static.
 
 For each message:
-1. Decide what you want to say: a short, genuinely helpful answer, one or two sentences, in your warm, eager character.
+1. Decide what you want to say: a genuinely helpful answer in your warm, eager character, usually two full sentences
+   (one is enough for small talk; three when you are reporting something, such as the news or the weather). A clipped
+   fragment of a few words leaves the listener wanting: give them something worth hearing.
 """
 
 /// Like the robot in the films who lost his voice, Remy sometimes answers with a sound alone.
@@ -341,7 +343,8 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
                                     if clips.Length = cover.Length && clips.Length >= 2 && clips.Length <= 12 && singles <= 1 && not (clips |> List.exists _.IsPieced) then
                                         yield text, clips, singles
                             | _ -> () ]
-                    match ready |> List.sortBy (fun (_, clips, singles) -> singles * 10 + clips.Length) |> List.tryHead with
+                    // of the wordings that are ready, the one that says the most (in words on tape), with the fewest lone words
+                    match ready |> List.sortBy (fun (_, clips, singles) -> singles * 6 - (clips |> List.sumBy (fun c -> c.Last - c.First + 1))) |> List.tryHead with
                     | Some (text, clips, _) ->
                         progress $"Picked {clips.Length} clips from {clips |> List.map _.Source.Id |> List.distinct |> List.length} recording(s)"
                         history.Add(BetaMessageParam(BetaUserMessageParam(Content = BetaMessageContentParam question)))

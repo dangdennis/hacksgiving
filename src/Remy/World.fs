@@ -242,7 +242,8 @@ useful: look_up, get_weather, get_time, wikipedia, get_headlines, calculate, abo
 Never guess a fact you could look up, and never say you can't know the weather or the news: find out.
 When the listener tells you something about themselves or asks you to remember something, call remember.
 Your voice can't say most modern names or exact figures, so say the gist in plain old words ("cold and grey, take
-your coat") and put the exact facts in "facts": one short line of plain text, such as "Manhattan: 41°F, light rain,
+your coat"), in two or three full sentences: for the news, a sentence for each of the two or three main stories.
+Put the exact facts in "facts": one short line of plain text, such as "Manhattan: 41°F, light rain,
 high 45°F" (with the source's name when it came from the web). Leave "facts" empty when you looked nothing up."""
 
 /// Run a world tool. None for a name that isn't one (the library tools are handled by the agent).
