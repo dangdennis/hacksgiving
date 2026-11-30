@@ -162,7 +162,7 @@ let private gesture (g: Gesture) (seed: int) : Layer list * string =
               yield L v "bandpass=f=1100:t=h:w=900" (d * 0.6) ], ""
     | Pause ->
         // just a breath of silence between phrases
-        [ L (synth "0" (between r 0.06 0.11)) "" 0.0 ], ""
+        [ L (synth "0" (between r 0.09 0.15)) "" 0.0 ], ""
     | Transform ->
         let s, d = servo r 0 0.12
         let c, _ = clicks r 0.2
@@ -275,11 +275,13 @@ let private runFfmpeg (args: ResizeArray<string>) : Task<byte[]> =
 /// mixed, delayed layers leave gaps that made the MP3 encoder emit loud garbage.
 let private finish (args: ResizeArray<string>) (chains: ResizeArray<string>) (labels: string list) =
     let order = labels |> List.map (fun l -> $"[{l}]") |> String.concat ""
-    let graph = String.concat ";" chains + $";{order}concat=n={labels.Length}:v=0:a=1,highpass=f=250,lowpass=f=3800,alimiter=limit=0.9,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,asetpts=N/SR/TB[out]"
+    let graph = String.concat ";" chains + $";{order}concat=n={labels.Length}:v=0:a=1[cat];anoisesrc=color=pink:amplitude=0.02:sample_rate=24000:seed=7[bed];[cat][bed]amix=inputs=2:duration=first:normalize=0,highpass=f=250,lowpass=f=3800,alimiter=limit=0.9,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,asetpts=N/SR/TB[out]"
     args.AddRange [ "-filter_complex"; graph; "-map"; "[out]"; "-c:a"; "libmp3lame"; "-q:a"; "4"; "-f"; "mp3"; "pipe:1" ]
     runFfmpeg args
 
 /// Splice the clips with Remy's sounds into an MP3, and say what plays when.
+let private gapSounds = Environment.GetEnvironmentVariable "REMY_GAP_SOUNDS" = "1"
+
 let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : Task<byte[] * Segment' list> =
     if List.isEmpty clips then invalidArg "clips" "no clips"
     let seed = fnv (clips |> List.map _.Id |> String.concat "|")
@@ -289,7 +291,9 @@ let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : 
           let mutable previous = None
           for i, c in List.indexed clips do
               if i > 0 then
-                  let g = pickGap rng bias previous
+                  // Smooth by default: a breath between phrases. The robot's sounds open and close the reply;
+                  // REMY_GAP_SOUNDS=1 puts them back between phrases too.
+                  let g = if gapSounds then pickGap rng bias previous else Pause
                   previous <- Some g
                   yield Fx(g, rng.Next())
               yield Speech c
@@ -319,7 +323,7 @@ let render (rawDir: string) (clips: Clip list) (bias: (float * float) option) : 
                 let k = next.Value
                 next.Value <- k + 1
                 let slow = if c.IsSingleWord then $",atempo={singleWordTempo},adelay=100:all=1,apad=pad_dur=0.1" else ""
-                chains.Add $"[{k}:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,speechnorm=e=8:r=0.0001:l=1,afade=t=in:d=0.015,areverse,afade=t=in:d=0.02,areverse{slow},aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono[{label}]"
+                chains.Add $"[{k}:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono,speechnorm=e=8:r=0.0001:l=1,afade=t=in:d=0.035,areverse,afade=t=in:d=0.06,areverse{slow},aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono[{label}]"
             | Fx (g, sd) -> addGesture args chains next g sd label ""
             yield label ]
     task {
