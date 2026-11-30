@@ -152,6 +152,10 @@ Find LibriVox chapters likely to contain the target words, spoken naturally, and
 3. add_section the most promising chapter. Prefer shorter chapters (under 30 minutes) and single-reader recordings.
    Each add takes a few minutes and reports which targets it contained. You can add at most the number of chapters
    given in the task. Don't add a chapter you're unsure about just to use the budget.
+4. Old books have no modern words (internet, election, computer, airport, virus, online). For those, use Voice of
+   America Learning English instead: list_voa shows recent episodes of a show (words, science, health, education, arts)
+   by title; pick the episode whose title suggests the targets and add_voa it. Episodes are short (3 to 8 minutes),
+   clearly read, and count against the same chapter budget.
 Finish with a one-sentence summary of what you did."""
 
 let private tools : BetaToolUnion list =
@@ -169,7 +173,17 @@ let private tools : BetaToolUnion list =
         Name = "add_section",
         Description = "Download, transcribe and align one chapter into Remy's library. Slow (minutes). Reports which target words it contained and how many new words it added.",
         Strict = true,
-        InputSchema = Agent.inputSchema {| item = {| ``type`` = "string" |}; file = {| ``type`` = "string"; description = "mp3 file name from list_sections." |} |} [| "item"; "file" |]) ]
+        InputSchema = Agent.inputSchema {| item = {| ``type`` = "string" |}; file = {| ``type`` = "string"; description = "mp3 file name from list_sections." |} |} [| "item"; "file" |])
+      BetaTool(
+        Name = "list_voa",
+        Description = "List recent Voice of America Learning English episodes of one show that are not yet in the library: title, minutes and mp3 url. Modern vocabulary, clearly read.",
+        Strict = true,
+        InputSchema = Agent.inputSchema {| show = {| ``type`` = "string"; enum = [| "words"; "science"; "health"; "education"; "arts" |] |} |} [| "show" |])
+      BetaTool(
+        Name = "add_voa",
+        Description = "Download, transcribe and align one Voice of America episode into Remy's library (a few minutes). Refused if the story credits a news agency. Reports which target words it contained.",
+        Strict = true,
+        InputSchema = Agent.inputSchema {| show = {| ``type`` = "string" |}; url = {| ``type`` = "string"; description = "mp3 url from list_voa." |} |} [| "show"; "url" |]) ]
     |> List.map BetaToolUnion
 
 type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> unit, wishes: Wishlist) =
@@ -226,8 +240,19 @@ type Learner(client: AnthropicClient, getLib: unit -> Library, reload: unit -> u
                                 match tu.Name with
                                 | "search_librivox" -> runIngest [ "search"; arg "query" ] (TimeSpan.FromMinutes 2.0) kind
                                 | "list_sections" -> runIngest [ "sections"; arg "item" ] (TimeSpan.FromMinutes 2.0) kind
-                                | "add_section" when adds >= budget ->
+                                | "list_voa" -> runIngest [ "voa-list"; arg "show" ] (TimeSpan.FromMinutes 2.0) kind
+                                | "add_section" | "add_voa" when adds >= budget ->
                                     Task.FromResult """{"error": "chapter budget for this job is used up; finish now"}"""
+                                | "add_voa" ->
+                                    adds <- adds + 1
+                                    let show, url = arg "show", arg "url"
+                                    log $"adding VOA {show} / {url} ({kind}) for {joined}"
+                                    task {
+                                        let! r = runIngest ([ "voa-add"; show; url ] @ targets) (TimeSpan.FromMinutes 30.0) kind
+                                        if not (r.Contains "\"error\"") then reload ()
+                                        log $"added: {r.Substring(0, min 300 r.Length)}"
+                                        return r
+                                    }
                                 | "add_section" ->
                                     adds <- adds + 1
                                     let item, file = arg "item", arg "file"
