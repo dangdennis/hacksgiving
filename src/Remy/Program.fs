@@ -278,8 +278,10 @@ let main args =
                     // besides its tapes, Remy can look things up (World.fs): the web, weather, time, notes about you
                     let onUsage = Usage.record (Some acct.Id) "reply" Agent.model
                     let extras : Agent.Extras =
-                        { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id }
+                        { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id
+                          Stopped = (fun () -> ctx.RequestAborted.IsCancellationRequested) }
                     let! reply = Agent.respond ((if lastWasSound.ContainsKey $"{acct.Id}:{sid}" then Agent.systemPromptWords else Agent.systemPrompt) + World.guidance + Robot.temperGuidance (Robot.hash $"account:{acct.Id}")) extras progress client lib wish embedQuery onUsage history body.message
+                    if ctx.RequestAborted.IsCancellationRequested then return Results.StatusCode 499 else   // the listener pressed stop
                     Stats.record reply clock.Elapsed.TotalSeconds
                     // never two sound-only replies in a row
                     if reply.Clips.IsEmpty && reply.Sound <> "" then lastWasSound[$"{acct.Id}:{sid}"] <- true else lastWasSound.TryRemove $"{acct.Id}:{sid}" |> ignore

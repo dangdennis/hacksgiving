@@ -248,9 +248,11 @@ let private parseReply (lib: Library) (json: string) =
 type Extras =
     { Tools: BetaToolUnion list
       Run: string -> IReadOnlyDictionary<string, JsonElement> -> Task<string * bool> option
-      Context: string }
+      Context: string
+      /// True once the listener has pressed stop: no more Claude calls are made for this reply.
+      Stopped: unit -> bool }
 
-let noExtras = { Tools = []; Run = (fun _ _ -> None); Context = "" }
+let noExtras = { Tools = []; Run = (fun _ _ -> None); Context = ""; Stopped = (fun () -> false) }
 
 /// `progress` receives what Remy is doing, step by step, for the page to show while it waits.
 let respondWith (system: string) (steps: int) (extras: Extras) (progress: string -> unit) (client: AnthropicClient) (lib: Library) (wish: string list -> unit) (embedQuery: string -> Task<float32[] option>) (onUsage: BetaMessage -> unit) (history: List<BetaMessageParam>) (question: string) : Task<Reply> =
@@ -271,7 +273,7 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
         let mutable step = 0
         let mutable usedWorld = false   // a lookup was made: the answer needs Claude to read it
         progress "Deciding what to say…"
-        while result.IsNone && step < steps do
+        while result.IsNone && step < steps && not (extras.Stopped()) do
             step <- step + 1
             let p =
                 MessageCreateParams(
