@@ -68,6 +68,7 @@ ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.do
 # Claude spending caps (src/Remy/Usage.fs): the whole app's daily total. Per-account, learner and
 # radio shares keep their defaults.
 ENV="$ENV,REMY_DAILY_USD=20"
+ENV="$ENV,REMY_LEARN_SECTIONS_PER_DAY=40,REMY_PROACTIVE_PER_DAY=20,REMY_LIBRARY_MAX_HOURS=120,REMY_LEARNER_DAILY_USD=4"   # let the learner run harder
 ENV="$ENV$CONNECTOR_ENV"
 # speech-to-text for voice input (keeps Whisper loaded; local only)
 sprite-env services delete remy-stt >/dev/null 2>&1 || true
