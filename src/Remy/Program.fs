@@ -190,6 +190,7 @@ let main args =
         | None -> Results.Json({| error = (if byCode then "That invite code didn't work." else "That name and password didn't match.") |}, statusCode = 401))).RequireRateLimiting("signin") |> ignore
     // Registration: the first REMY_MAX_USERS people (50) may make an account; at most 3 a day from one address.
     let registered = ConcurrentDictionary<string, int>()
+    let lastWasSound = ConcurrentDictionary<string, bool>()
     app.MapGet("/api/places", Func<obj>(fun () -> box {| left = Auth.placesLeft (); of_ = Auth.maxUsers |})) |> ignore
     app.MapPost("/api/register", Func<SignInIn, HttpContext, IResult>(fun body ctx ->
         let key = RateLimits.visitorIp ctx + DateTime.UtcNow.ToString "|yyyy-MM-dd"
@@ -278,8 +279,11 @@ let main args =
                     let onUsage = Usage.record (Some acct.Id) "reply" Agent.model
                     let extras : Agent.Extras =
                         { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id }
-                    let! reply = Agent.respond (Agent.systemPrompt + World.guidance + Robot.temperGuidance (Robot.hash $"account:{acct.Id}")) extras progress client lib wish embedQuery onUsage history body.message
+                    let! reply = Agent.respond ((if lastWasSound.ContainsKey $"{acct.Id}:{sid}" then Agent.systemPromptWords else Agent.systemPrompt) + World.guidance + Robot.temperGuidance (Robot.hash $"account:{acct.Id}")) extras progress client lib wish embedQuery onUsage history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
+                    // never two sound-only replies in a row
+                    if reply.Clips.IsEmpty && reply.Sound <> "" then lastWasSound[$"{acct.Id}:{sid}"] <- true else lastWasSound.TryRemove $"{acct.Id}:{sid}" |> ignore
+                    if lastWasSound.Count > 5000 then lastWasSound.Clear()
                     let tClaude = clock.Elapsed.TotalSeconds
                     let mutable tMood = 0.0
                     let mutable tRender = 0.0

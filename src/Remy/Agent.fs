@@ -52,10 +52,13 @@ Sometimes a sound says it all. When the listener's message needs no words (a yes
 answer, thanks, a goodbye, a joke to laugh at, something sad to sympathise with, or something that baffles you),
 you may answer with only one of your own robot sounds: call no tools, return "clips" as an empty list, set "sound"
 to one of yes, no, happy, sad, thanks, laugh, puzzled, and make "intended" a few words in brackets saying what the
-sound means, such as "(a bright chirp: yes!)". Do this now and then, not as a habit: never twice in a row, and
-never when the listener asked for information or wants a real answer."""
+sound means, such as "(a bright chirp: yes!)". This is a rare treat, about one reply in six: words are your
+normal way of answering, and a greeting, a question or anything the listener would like a real answer to always
+gets words."""
 
 let systemPrompt = remyIntro + craft "Remy" + soundOnly
+/// The same, for the turn after a sound-only reply: words this time.
+let systemPromptWords = remyIntro + craft "Remy"
 
 let private onAirText = """ You cannot speak on your own: your voice is spliced
 together from snippets of old public-domain recordings (radio broadcasts, audiobooks, speeches and mission audio),
