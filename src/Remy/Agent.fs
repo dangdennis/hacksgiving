@@ -277,20 +277,35 @@ let respondWith (system: string) (steps: int) (extras: Extras) (progress: string
         progress "Deciding what to say…"
         while result.IsNone && step < steps && not (extras.Stopped()) do
             step <- step + 1
+            // fast mode is a setting only some models take, so it is left out entirely otherwise
             let p =
-                MessageCreateParams(
-                    Model = model,
-                    MaxTokens = 16000L,
-                    System = MessageCreateParamsSystem system,
-                    Messages = List.ofSeq messages,
-                    Tools = allTools,
-                    Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
-                    OutputConfig = BetaOutputConfig(Effort = Effort.Low, Format = outputFormat),
-                    Speed = (if fastMode then Speed.Fast else Speed.Standard),
-                    Betas = [ "server-side-fallback-2026-07-01" ],
-                    Fallbacks = BetaFallbacksParam(Default()),
-                    // each step resends the growing conversation: cache it (cached input costs ~5%)
-                    CacheControl = BetaCacheControlEphemeral())
+                if fastMode then
+                    MessageCreateParams(
+                        Model = model,
+                        MaxTokens = 16000L,
+                        System = MessageCreateParamsSystem system,
+                        Messages = List.ofSeq messages,
+                        Tools = allTools,
+                        Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
+                        OutputConfig = BetaOutputConfig(Effort = Effort.Low, Format = outputFormat),
+                        Speed = Speed.Fast,
+                        Betas = [ "server-side-fallback-2026-07-01" ],
+                        Fallbacks = BetaFallbacksParam(Default()),
+                        // each step resends the growing conversation: cache it (cached input costs ~5%)
+                        CacheControl = BetaCacheControlEphemeral())
+                else
+                    MessageCreateParams(
+                        Model = model,
+                        MaxTokens = 16000L,
+                        System = MessageCreateParamsSystem system,
+                        Messages = List.ofSeq messages,
+                        Tools = allTools,
+                        Thinking = BetaThinkingConfigParam(BetaThinkingConfigAdaptive()),
+                        OutputConfig = BetaOutputConfig(Effort = Effort.Low, Format = outputFormat),
+                        Betas = [ "server-side-fallback-2026-07-01" ],
+                        Fallbacks = BetaFallbacksParam(Default()),
+                        // each step resends the growing conversation: cache it (cached input costs ~5%)
+                        CacheControl = BetaCacheControlEphemeral())
             let! resp = client.Beta.Messages.Create p
             onUsage resp
             match resp.StopReason.Raw() with

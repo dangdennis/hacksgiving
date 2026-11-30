@@ -334,7 +334,7 @@ let main args =
                 | :? Anthropic.Exceptions.AnthropicRateLimitException ->
                     return Results.Json({| error = "Rate limited by the Claude API; try again shortly." |}, statusCode = 429)
                 | :? Anthropic.Exceptions.AnthropicApiException as e ->
-                    eprintfn $"Claude API error: {e.Message}"
+                    eprintfn $"Claude API error: {e}"
                     return Results.Json({| error = "Claude API error." |}, statusCode = 502)
             finally
                 Progress.finish body.progress_id
