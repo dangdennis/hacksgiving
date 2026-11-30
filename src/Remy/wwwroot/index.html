@@ -192,7 +192,7 @@
     if (robotLoading) return robotLoading;
     robotLoading = (async () => {
       try {
-        const { createRobot, webglAvailable } = await import('/robot.js?v=6');
+        const { createRobot, webglAvailable } = await import('/robot.js?v=7');
         const stage = $('stage');
         if (!webglAvailable()) { stage.classList.add('plain'); $('face').hidden = false; return; }   // a simple face instead
         const spec = await (await fetch('/api/robot')).json();

@@ -1121,6 +1121,8 @@ export async function createRobot(container, spec, opts = {}) {
     robot.add(hold); hold.add(c); return { hold, y };
   }).sort((a, b) => a.y - b.y);
   let revealAt = -1, revealDone = null;
+  // thinking routines (see frame)
+  let thinkMode = '', thinkAt = -9, thinkDur = 0, thinkSide = 1;
   // idle life
   const temper = spec.temper?.key;
   let gazeX = 0, gazeY = 0, gx = 0, gy = 0, nextGlance = 2, ptr = null, ptrAt = -1e9, act = 'wave', actAt = 1.2, nextAct = 10 + Math.random() * 8, wave = 0;
@@ -1238,6 +1240,13 @@ export async function createRobot(container, spec, opts = {}) {
     heard += ((listening && micLevel ? Math.min(1, micLevel()) : 0) - heard) * 0.3;
     lean += ((listening ? 1 : 0) - lean) * 0.08;
     // a plate-shift: shoulders lift, forearms turn (boot-up, transform, starting to listen)
+    // thinking: a run of different routines, a new one every couple of seconds, so it is plain that it is working
+    if (thinking && T - thinkAt > thinkDur) {
+      const modes = ['scan', 'ponder', 'compute', 'tune', 'pace', 'lookup', 'nod'].filter(m => m !== thinkMode);
+      thinkMode = modes[Math.floor(Math.random() * modes.length)]; thinkAt = T; thinkDur = 1.7 + Math.random() * 1.5; thinkSide = Math.random() < 0.5 ? -1 : 1;
+    }
+    if (!thinking) { thinkMode = ''; thinkAt = -9; }
+    if (thinkMode === 'compute' && T - shiftAt > 1.0) shiftAt = T;   // plates shift, again and again
     const since = T - shiftAt;
     const shift = Math.max(since >= 0 && since < 0.9 ? Math.sin((since / 0.9) * Math.PI) : 0, g === 'transform' || g === 'bootup' ? Math.sin(p * Math.PI) : 0);
 
@@ -1270,7 +1279,20 @@ export async function createRobot(container, spec, opts = {}) {
       if (act === 'wave') robot.position.y += Math.abs(Math.sin(au * Math.PI * 4)) * 0.03 * swell;
     }
     if (listening) { tiltZ = 0.1; tiltX = 0.1 + heard * 0.05; turnY = 0; }
-    if (thinking) { tiltX -= 0.08; turnY = Math.sin(T * 1.1) * 0.22; tiltZ = 0; }
+    let chin = 0, antFast = 0, sway = 0;
+    if (thinking) {
+      const e = T - thinkAt, u = Math.min(1, e / 0.35), k = thinkSide; tiltZ = 0;
+      switch (thinkMode) {
+        case 'scan': tiltX -= 0.05; turnY = Math.sin(e * 2.2) * 0.5; break;                                   // sweeps the room
+        case 'ponder': tiltX -= 0.22 * u; turnY = k * 0.3 * u; tiltZ = k * 0.16 * u; chin = u; break;          // hand to chin, eyes up
+        case 'compute': tiltX += 0.12 * u; turnY = Math.sin(T * 7) * 0.04; robot.position.y += Math.abs(Math.sin(T * 6)) * 0.025; break;   // head down, plates shifting
+        case 'tune': turnY = k * 0.18 * u; tiltZ = Math.sin(T * 3) * 0.1; antFast = 1; break;                  // fiddles with its aerial
+        case 'pace': sway = Math.sin(e * 2.6) * 0.07; turnY = Math.sin(e * 2.6) * 0.25; break;                 // rocks from foot to foot
+        case 'lookup': tiltX -= 0.34 * u; turnY = Math.sin(T * 0.9) * 0.12; break;                             // stares at the sky
+        default: tiltX += Math.sin(e * 7) * 0.14; turnY = k * 0.1; break;                                      // nods to itself
+      }
+    }
+    robot.rotation.z += (sway - robot.rotation.z) * 0.2;
     head.rotation.x += (tiltX - head.rotation.x) * 0.15; head.rotation.y += (turnY - head.rotation.y) * 0.15; head.rotation.z += (tiltZ - head.rotation.z) * 0.15;
 
     // shoulders and arms
@@ -1282,6 +1304,13 @@ export async function createRobot(container, spec, opts = {}) {
       arm.fore.rotation.y = arm.side * shift * 0.9;
     }
     { const hand = arms[1] || arms[0]; if (hand) { hand.upper.rotation.x -= wave * 0.9; hand.fore.rotation.x -= wave * 1.3; hand.fore.rotation.z = Math.sin(T * 10) * 0.4 * wave; } }
+    if (thinking) {
+      const e = T - thinkAt, hand = thinkSide > 0 ? (arms[1] || arms[0]) : arms[0];
+      if (thinkMode === 'ponder' && hand) { hand.upper.rotation.x -= 0.7 * chin; hand.fore.rotation.x -= 1.5 * chin; }
+      if (thinkMode === 'tune' && hand) { hand.upper.rotation.x -= 0.5; hand.fore.rotation.x -= 0.9; hand.fore.rotation.z = Math.sin(T * 8) * 0.25; }
+      if (thinkMode === 'pace') arms.forEach((a, i) => { a.upper.rotation.x += Math.sin(e * 2.6 + i * Math.PI) * 0.35; });
+      if (thinkMode === 'compute') for (const a of arms) a.fore.rotation.x -= 0.3 + Math.abs(Math.sin(T * 6)) * 0.2;
+    }
     if (rig.spinFrame) rig.spinFrame.rotation.z = (rig.spinFrame.userData.rest || 0) + shift * Math.PI * 2 / (rig.spinFrame.userData.sides || 6);
 
     // pistons: transform and hydraulic push them out
@@ -1289,7 +1318,7 @@ export async function createRobot(container, spec, opts = {}) {
     pistons.forEach((rod, i) => { rod.position.y = rod.userData.y + push * 0.1 + (i ? 0.01 : 0) * Math.sin(T * 9) * push; });
 
     // antenna: warble wobbles it, static flickers the tip
-    antenna.rotation.z = antennaRest + Math.sin(T * (g === 'warble' ? 22 : 1.6)) * (g === 'warble' ? 0.25 : 0.04);
+    antenna.rotation.z = antennaRest + Math.sin(T * (g === 'warble' ? 22 : 1.6)) * (g === 'warble' ? 0.25 : 0.04) + antFast * Math.sin(T * 18) * 0.3;
     // the glowing parts and the inner light: the voice (or, while listening, yours)
     const voice = listening ? heard : lvl;
     glowMat.emissiveIntensity = g === 'static' ? 1 + Math.random() * 2.5 : thinking ? 1.2 + Math.sin(T * 4) * 0.6 : 1.3 + voice * 3.2;

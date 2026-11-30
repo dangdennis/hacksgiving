@@ -159,7 +159,7 @@ let page (origin: string) (s: Shared) =
     [...line.children].forEach((c, k) => { c.classList.toggle('on', k === i); if (i >= 0) c.classList.toggle('done', k < i); });
   });
   try {
-    const { createRobot, webglAvailable } = await import('/robot.js?v=6');
+    const { createRobot, webglAvailable } = await import('/robot.js?v=7');
     if (webglAvailable()) {
       const d = await (await fetch('/api/robot/share/{{s.Id}}')).json();
       timeline = d.timeline; mood = d.mood;

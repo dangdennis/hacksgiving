@@ -60,7 +60,7 @@
     if (!res?.ok) fail('There is no robot here.');
     else {
       const { robot: spec, mine } = await res.json();
-      const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=6'), import('/worlds.js?v=6')]);
+      const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=7'), import('/worlds.js?v=6')]);
       const id = identity(spec.seed), roll = rarity(spec.seed), carried = kit(spec.seed), world = WORLDS.find(w => w.key === worldFor(spec.seed)).name;
       document.title = id.name;
       const about = $('about'), chips = el('div', 'chips');

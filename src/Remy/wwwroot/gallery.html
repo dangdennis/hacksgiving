@@ -64,7 +64,7 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const BODY = { radio: 'Radio', scrap: 'Scrap', armour: 'Armour', dome: 'Dome' };
   try {
-    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=6'), import('/worlds.js?v=6')]);
+    const [{ createRobot, webglAvailable, styleFor }, { identity, worldFor, WORLDS, rarity, rank, kit }] = await Promise.all([import('/robot.js?v=7'), import('/worlds.js?v=6')]);
     const data = await (await fetch('/api/robots')).json();
     const robots = data.robots.slice().sort((a, b) => (b.seed === data.mine) - (a.seed === data.mine));
     // the frames first, so the page has its shape; then each robot is built, photographed and put away, one at a time
