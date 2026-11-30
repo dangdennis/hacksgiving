@@ -279,6 +279,9 @@ let main args =
                         { Tools = World.tools; Run = World.run client lib acct.Id onUsage progress; Context = World.context acct.Id }
                     let! reply = Agent.respond (Agent.systemPrompt + World.guidance + Robot.temperGuidance (Robot.hash $"account:{acct.Id}")) extras progress client lib wish embedQuery onUsage history body.message
                     Stats.record reply clock.Elapsed.TotalSeconds
+                    let tClaude = clock.Elapsed.TotalSeconds
+                    let mutable tMood = 0.0
+                    let mutable tRender = 0.0
                     let mutable replyId = null
                     let mutable timeline : Render.Segment' list = []
                     let mutable mood = Mood.neutral
@@ -289,12 +292,14 @@ let main args =
                         let moodTask = Mood.decide body.message reply.Intended
                         let! _ = Threading.Tasks.Task.WhenAny(moodTask, Threading.Tasks.Task.Delay 1500)
                         let m = if moodTask.IsCompletedSuccessfully then moodTask.Result else Mood.neutral
+                        tMood <- clock.Elapsed.TotalSeconds - tClaude
                         mood <- m
                         if m.by = "typesafe" then progress $"Feeling {m.mood}"
                         progress "Splicing the clips with robot sounds…"
                         let moodJson = Text.Json.JsonSerializer.Serialize m
                         let! mp3, tl = Render.render rawDir reply.Clips (Some (m.warm, m.digital))
                         timeline <- tl
+                        tRender <- clock.Elapsed.TotalSeconds - tClaude - tMood
                         replyId <- store { Question = Some body.message; Caption = reply.Intended; Clips = clipInfo reply.Clips; Mp3 = mp3; Timeline = tl; Mood = moodJson }
                         Memory.remember acct.Id sid body.message reply.Intended (reply.Clips |> List.map _.Id) moodJson
                     return Results.Ok
@@ -305,6 +310,7 @@ let main args =
                            reply_id = replyId
                            timeline = timeline
                            mood = mood
+                           seconds = {| claude = Math.Round(tClaude, 1); mood = Math.Round(tMood, 1); splice = Math.Round(tRender, 1); total = Math.Round(clock.Elapsed.TotalSeconds, 1) |}
                            audio = (if isNull replyId then null else $"/api/audio/{replyId}")
                            clips = reply.Clips |> List.map (fun c -> {| id = c.Id; text = c.Text; source = c.Source.Title |}) |}
                 with
