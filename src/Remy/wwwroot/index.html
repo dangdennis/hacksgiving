@@ -437,7 +437,7 @@
       if (data.audio) await playReply(data); else setState('idle');
     } catch (err) {
       stop(); setState('idle');
-      if (err.name === 'AbortError') { say('Stopped.'); if (shown) showMain(shown); else $('spoken').textContent = '…'; }
+      if (err.name === 'AbortError') { if (shown) showMain(shown); else $('spoken').textContent = '…'; say('Stopped.'); }
       else { say('Static only: ' + err.message, true); if (shown) showMain(shown); else $('spoken').textContent = 'Remy lost the signal. Try again.'; }
     }
     asking = false; $('b').disabled = false;
