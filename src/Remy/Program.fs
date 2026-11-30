@@ -285,7 +285,10 @@ let main args =
                     if not reply.Clips.IsEmpty then
                         // TypeSafe AI decides Remy's mood: it shapes the gestures and the robot's face
                         progress "TypeSafe AI is choosing Remy's mood…"
-                        let! m = Mood.decide body.message reply.Intended
+                        // usually well under a second; if TypeSafe is slow, don't keep the listener waiting for a mood
+                        let moodTask = Mood.decide body.message reply.Intended
+                        let! _ = Threading.Tasks.Task.WhenAny(moodTask, Threading.Tasks.Task.Delay 1500)
+                        let m = if moodTask.IsCompletedSuccessfully then moodTask.Result else Mood.neutral
                         mood <- m
                         if m.by = "typesafe" then progress $"Feeling {m.mood}"
                         progress "Splicing the clips with robot sounds…"
