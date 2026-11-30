@@ -68,7 +68,6 @@ ENV="ASPNETCORE_URLS=http://0.0.0.0:8080,REMY_DATA=$R/data,DOTNET_ROOT=$HOME/.do
 # Claude spending caps (src/Remy/Usage.fs): the whole app's daily total. Per-account, learner and
 # radio shares keep their defaults.
 ENV="$ENV,REMY_DAILY_USD=20"
-ENV="$ENV,REMY_MODEL=claude-sonnet-5-5"   # trying Sonnet 5.5 for replies (remove this line to go back to Opus 5.5)
 ENV="$ENV$CONNECTOR_ENV"
 # speech-to-text for voice input (keeps Whisper loaded; local only)
 sprite-env services delete remy-stt >/dev/null 2>&1 || true
